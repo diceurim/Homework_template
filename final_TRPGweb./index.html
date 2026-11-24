@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>TRPG skin web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+  <!-- Layers: video → warp(monk) → fx → shatter → bones. Each is its own element; nothing draws into another. -->
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="warp"></canvas>
+    <canvas id="fx" class="pixel"></canvas>
+    <canvas id="shatter"></canvas>
+    <canvas id="bones" class="pixel"></canvas>
+  </div>
+
+  <div id="status" class="box" aria-live="polite"></div>
+
+  <button id="helpBtn" class="box btn" type="button" aria-label="Help">?</button>
+
+  <nav id="jobs" aria-label="Roles">
+    <div class="job box" data-job="warrior"><span class="icon"></span><span class="name">WARRIOR</span><span class="hint">FIST UP, SWING</span></div>
+    <div class="job box" data-job="archer"><span class="icon"></span><span class="name">ARCHER</span><span class="hint">2 FISTS, PULL, OPEN</span></div>
+    <div class="job box" data-job="wizard"><span class="icon"></span><span class="name">WIZARD</span><span class="hint">L-HAND, POINT</span></div>
+    <div class="job box" data-job="monk"><span class="icon"></span><span class="name">MONK</span><span class="hint">PRESS PALMS</span></div>
+  </nav>
+
+  <div id="toast" class="box" hidden></div>
+
+  <div id="help" class="popup box" role="dialog" aria-label="Gestures" hidden>
+    <p class="title">&gt;GESTURES</p>
+    <ul>
+      <li><span class="hl">WARRIOR</span> Raise a fist near your head. Swing it forward to slash.</li>
+      <li><span class="hl">ARCHER</span> Make two fists. Pull one back, then open it to shoot.</li>
+      <li><span class="hl">WIZARD</span> Make an L with thumb and index. Point it at the screen.</li>
+      <li><span class="hl">MONK</span> Press both palms together like a prayer.</li>
+      <li><span class="hl">STOP</span> Show both open palms to the camera.</li>
+    </ul>
+    <p class="keys">[C] RESET ROLES &nbsp; [ESC] CLOSE &nbsp; [?] HELP</p>
+    <div class="actions">
+      <button id="resetBtn" class="btn" type="button">RESET ROLES</button>
+      <button id="closeHelpBtn" class="btn inv" type="button">CLOSE</button>
+    </div>
+  </div>
+
+  <div id="error" class="popup box" role="alertdialog" hidden>
+    <p class="title">&gt;ERROR</p>
+    <p id="errMsg"></p>
+    <button id="retryBtn" class="btn inv" type="button">RETRY</button>
+  </div>
+
+  <pre id="debug" hidden></pre>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+
+</html>

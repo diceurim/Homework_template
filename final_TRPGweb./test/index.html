@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TRPG skin web – tests</title>
+  <style>
+    body { background: #000; color: #fff; font: 15px/1.35 ui-monospace, Menlo, monospace; padding: 16px; }
+    .ok { color: #fff; } .fail { background: #fff; color: #000; }
+  </style>
+</head>
+<body>
+<pre id="out"></pre>
+<script type="module">
+import { CFG } from '../js/config.js';
+import { coverMap, toScreen } from '../js/geometry.js';
+import { Latch, handFeatures, GestureEngine } from '../js/gestures.js';
+import { Track } from '../js/tracker.js';
+
+const out = document.getElementById('out');
+let pass = 0, fail = 0;
+function t(name, cond, info = '') {
+  const s = document.createElement('span');
+  s.className = cond ? 'ok' : 'fail';
+  s.textContent = `${cond ? 'PASS' : 'FAIL'}  ${name}${info ? '  ' + info : ''}\n`;
+  out.appendChild(s);
+  cond ? pass++ : fail++;
+}
+
+// ---------- synthetic hand (world metres, y down, z toward camera = negative) ----------
+// Real RIGHT hand, palm facing camera, fingers up: thumb on +x (image right in the un-mirrored frame).
+const MCP = { 5: [0.025, -0.085], 9: [0.005, -0.09], 13: [-0.015, -0.085], 17: [-0.033, -0.075] };
+const SEG = { 5: [0.04, 0.025, 0.02], 9: [0.045, 0.028, 0.022], 13: [0.042, 0.026, 0.021], 17: [0.032, 0.02, 0.018] };
+const deg = (a) => (a * Math.PI) / 180;
+
+function makeHand(o = {}) {
+  const fingers = o.fingers || [[5, 5, 5], [5, 5, 5], [5, 5, 5], [5, 5, 5]]; // bend per joint, degrees
+  const w = new Array(21);
+  w[0] = [0, 0, 0];
+  [5, 9, 13, 17].forEach((m, fi) => {
+    const [b1, b2, b3] = fingers[fi];
+    let p = [MCP[m][0], MCP[m][1], 0];
+    w[m] = p;
+    let phi = 0;
+    [b1, b2, b3].forEach((b, k) => {
+      phi += deg(b);
+      // curl toward the camera (palm side) = -z
+      p = [p[0], p[1] - SEG[m][k] * Math.cos(phi), p[2] - SEG[m][k] * Math.sin(phi)];
+      w[m + k + 1] = p;
+    });
+  });
+  // thumb chain
+  w[1] = [0.025, -0.02, 0];
+  const th = o.thumb || 'out';
+  let dir, bends;
+  if (th === 'out') { dir = deg(0); bends = [5, 5, 5]; }               // horizontal +x (L shape)
+  else if (th === 'open') { dir = deg(-45); bends = [5, 5, 5]; }      // up-right
+  else { dir = deg(160); bends = [30, 40, 40]; }                       // tucked across the palm
+  let p = w[1], a = dir;
+  [0.035, 0.03, 0.025].forEach((L, k) => {
+    a += deg(bends[k]) * (th === 'tuck' ? 1 : 0);
+    p = [p[0] + L * Math.cos(a), p[1] + L * Math.sin(a), p[2] - (th === 'tuck' ? 0.012 : 0)];
+    w[2 + k] = p;
+  });
+  return w;
+}
+const STRAIGHT = [[5, 5, 5], [5, 5, 5], [5, 5, 5], [5, 5, 5]];
+const FIST = [[80, 100, 60], [85, 100, 60], [85, 100, 60], [80, 100, 60]];
+const L_POSE = [[5, 5, 5], [85, 100, 60], [85, 100, 60], [80, 100, 60]];
+
+function rotX(w, a) { const c = Math.cos(a), s = Math.sin(a); return w.map(([x, y, z]) => [x, y * c - z * s, y * s + z * c]); }
+function rotY(w, a) { const c = Math.cos(a), s = Math.sin(a); return w.map(([x, y, z]) => [x * c + z * s, y, -x * s + z * c]); }
+function mirrorX(w) { return w.map(([x, y, z]) => [-x, y, z]); }
+
+const ASPECT = 16 / 9;
+// world → hand record as the worker would send it
+function rec(w, { cx = 0.5, cy = 0.5, k = 2.2, handed = 'Left' } = {}) {
+  const lm = w.map(([x, y, z]) => [cx + (x * k) / ASPECT, cy + y * k, z]);
+  return { lm, wl: w, handed, score: 0.95 };
+}
+function track(w, opts, ts = 0) { return new Track(rec(w, opts), ts, ASPECT); }
+
+// ---------- features ----------
+{
+  const f = handFeatures(track(makeHand({ fingers: STRAIGHT, thumb: 'open' })));
+  t('open hand → open', f.open, `ext=${f.ext} thumbExt=${f.thumbExt}`);
+  t('open hand → palm facing (real right, label Left)', f.palmFacing, `cz=${f.cz.toFixed(2)}`);
+  t('open hand → not fist, not L', !f.fist && !f.L);
+}
+{
+  const f = handFeatures(track(mirrorX(makeHand({ fingers: STRAIGHT, thumb: 'open' })), { handed: 'Right' }));
+  t('mirrored (real left, label Right) → palm facing', f.palmFacing && f.open, `cz=${f.cz.toFixed(2)}`);
+}
+{
+  const back = rotY(makeHand({ fingers: STRAIGHT, thumb: 'open' }), Math.PI);
+  const f = handFeatures(track(back));
+  t('back of hand → NOT palm facing', !f.palmFacing, `cz=${f.cz.toFixed(2)}`);
+}
+{
+  const f = handFeatures(track(makeHand({ fingers: FIST, thumb: 'tuck' })));
+  t('fist → fist', f.fist, `bends=${f.bends.map(Math.round)} tip=${f.tipR.map((x) => x.toFixed(2))}`);
+  t('fist → not L / not open', !f.L && !f.open);
+}
+{
+  const f = handFeatures(track(makeHand({ fingers: L_POSE, thumb: 'out' })));
+  t('L shape → L', f.L, `lAngle=${Math.round(f.lAngle)} thumbExt=${f.thumbExt} out=${f.thumbOut.toFixed(2)}`);
+  t('L shape → not fist', !f.fist);
+}
+{
+  const f = handFeatures(track(rotX(makeHand({ fingers: L_POSE, thumb: "out" }), deg(70))));
+  t('L rotated toward camera → still L, index z < -pointZ', f.L && f.indexDir[2] < -CFG.pointZ, `z=${f.indexDir[2].toFixed(2)}`);
+}
+
+// ---------- latch timing ----------
+{
+  const l = new Latch(250);
+  let entered = null;
+  for (let ts = 0; ts <= 400; ts += 33) if (l.update(true, ts, 180) === 'enter') { entered = ts; break; }
+  t('latch enters after ~250 ms at 30 fps', entered !== null && entered >= 250 && entered < 300, `at ${entered}`);
+}
+{
+  const l = new Latch(250);
+  let entered = null;
+  // slow frames (160 ms apart) — grace scales with frame time in the engine (2.2 × dt)
+  for (let ts = 0; ts <= 800; ts += 160) if (l.update(true, ts, Math.max(180, 160 * 2.2)) === 'enter') { entered = ts; break; }
+  t('slow frames: hold is not restarted', entered === 320, `at ${entered}`);
+}
+{
+  const l = new Latch(250);
+  let entered = null;
+  const seq = [[0, 1], [33, 1], [66, 0], [100, 1], [133, 1], [166, 1], [200, 1], [233, 1], [266, 1]];
+  for (const [ts, c] of seq) if (l.update(!!c, ts, 180) === 'enter') entered = ts;
+  t('single dropped frame does not reset hold', entered === 266, `at ${entered}`);
+}
+{
+  const l = new Latch(250);
+  l.update(true, 0, 180); l.update(true, 300, 180);
+  const r = l.update(false, 600, 180);
+  t('long miss → exit', r === 'exit');
+}
+
+// ---------- mapping ----------
+{
+  const m = coverMap(1280, 720, 1000, 1000);        // tall screen → crop sides
+  const [x0] = toScreen(m, 0.5, 0.5);
+  const [xl, yl] = toScreen(m, 0, 0);
+  t('cover map: centre maps to centre', Math.abs(x0 - 500) < 1e-6);
+  t('cover map: frame x=0 lands on the RIGHT (mirrored)', xl > 1000 && Math.abs(yl) < 1e-6, `x=${xl.toFixed(1)}`);
+  t('cover map: scale fills height', Math.abs(m.dh - 1000) < 1e-6 && m.dw > 1000);
+}
+
+// ---------- engine scenarios ----------
+function run(engine, frames) {
+  const evs = [];
+  for (const { ts, tracks } of frames) for (const e of engine.update(tracks, ts)) evs.push({ ...e, ts });
+  return evs;
+}
+{
+  // Warrior: fist high, held 300 ms → start
+  const e = new GestureEngine();
+  const tr = track(makeHand({ fingers: FIST, thumb: 'tuck' }), { cy: 0.3 }, 0);
+  const frames = [];
+  for (let ts = 0; ts <= 330; ts += 33) { tr.apply(rec(makeHand({ fingers: FIST, thumb: 'tuck' }), { cy: 0.3 }), ts, ASPECT); frames.push({ ts, tracks: [tr] }); }
+  const evs = run(e, frames);
+  const s = evs.find((x) => x.type === 'warrior:start');
+  t('warrior: fist near head → start after hold', !!s && s.ts >= 250, s ? `at ${s.ts}` : JSON.stringify(evs));
+  // then swing down fast
+  const ev2 = [];
+  for (let k = 1; k <= 6; k++) {
+    const ts = 330 + k * 33;
+    tr.apply(rec(makeHand({ fingers: FIST, thumb: 'tuck' }), { cy: 0.3 + k * 0.07 }), ts, ASPECT);
+    ev2.push(...e.update([tr], ts));
+  }
+  t('warrior: fast forward/down motion → swing', ev2.some((x) => x.type === 'warrior:swing'));
+}
+{
+  // Role indicator: stays on while recognized, drops after 250 ms of NOT being recognized
+  const e = new GestureEngine();
+  const FISTW = makeHand({ fingers: FIST, thumb: 'tuck' });
+  const OPENW = makeHand({ fingers: STRAIGHT, thumb: 'open' });
+  const tr = track(FISTW, { cy: 0.3 }, 0);
+  for (let ts = 0; ts <= 330; ts += 33) { tr.apply(rec(FISTW, { cy: 0.3 }), ts, ASPECT); e.update([tr], ts); }
+  t('indicator: warrior active while fist is held', e.activeJobs().has('warrior'));
+  const lastFist = 330;
+  let offAt = null, endEv = null;
+  for (let ts = 363; ts <= 800; ts += 33) {
+    tr.apply(rec(OPENW, { cy: 0.3 }), ts, ASPECT);
+    const ev = e.update([tr], ts);
+    if (!endEv && ev.some((x) => x.type === 'warrior:end')) endEv = ts;
+    if (offAt === null && !e.activeJobs().has('warrior')) offAt = ts;
+  }
+  const gap = offAt - lastFist;
+  t('indicator: released ~250 ms after gesture stops (not sooner)', gap > 250 && gap < 320, `after ${gap} ms`);
+  t('indicator: effect end fires at the same moment', endEv === offAt);
+  // hand lost → off immediately
+  const e2 = new GestureEngine();
+  const tr2 = track(FISTW, { cy: 0.3 }, 0);
+  for (let ts = 0; ts <= 330; ts += 33) { tr2.apply(rec(FISTW, { cy: 0.3 }), ts, ASPECT); e2.update([tr2], ts); }
+  e2.update([], 363);
+  t('indicator: hand lost → off immediately', !e2.activeJobs().has('warrior'));
+  // C key path
+  const e3 = new GestureEngine();
+  const tr3 = track(FISTW, { cy: 0.3 }, 0);
+  for (let ts = 0; ts <= 330; ts += 33) { tr3.apply(rec(FISTW, { cy: 0.3 }), ts, ASPECT); e3.update([tr3], ts); }
+  e3.softReset(330, 300);
+  t('indicator: reset (C) clears it', !e3.activeJobs().has('warrior'));
+}
+{
+  // Warrior must NOT start when fist is low
+  const e = new GestureEngine();
+  const tr = track(makeHand({ fingers: FIST, thumb: 'tuck' }), { cy: 0.75 }, 0);
+  const frames = [];
+  for (let ts = 0; ts <= 500; ts += 33) { tr.apply(rec(makeHand({ fingers: FIST, thumb: 'tuck' }), { cy: 0.75 }), ts, ASPECT); frames.push({ ts, tracks: [tr] }); }
+  t('warrior: low fist → no start', !run(e, frames).some((x) => x.type === 'warrior:start'));
+}
+{
+  // Wizard: L held → start; rotate toward camera → fire
+  const e = new GestureEngine();
+  const L = makeHand({ fingers: L_POSE, thumb: 'out' });
+  const tr = track(L, {}, 0);
+  const evs = [];
+  for (let ts = 0; ts <= 330; ts += 33) { tr.apply(rec(L), ts, ASPECT); evs.push(...e.update([tr], ts)); }
+  t('wizard: L held → start', evs.some((x) => x.type === 'wizard:start'));
+  t('wizard: no fire while not pointing', !evs.some((x) => x.type === 'wizard:fire'));
+  const Lp = rotX(L, deg(70));
+  for (let ts = 363; ts <= 500; ts += 33) { tr.apply(rec(Lp), ts, ASPECT); evs.push(...e.update([tr], ts)); }
+  t('wizard: point at screen → fire', evs.some((x) => x.type === 'wizard:fire'));
+}
+{
+  // Stop: both open palms → stop; and it blocks other gestures
+  const e = new GestureEngine();
+  const R = makeHand({ fingers: STRAIGHT, thumb: 'open' });
+  const Lh = mirrorX(R);
+  const a = track(R, { cx: 0.3 }, 0), b = track(Lh, { cx: 0.7, handed: 'Right' }, 0);
+  const evs = [];
+  for (let ts = 0; ts <= 330; ts += 33) {
+    a.apply(rec(R, { cx: 0.3 }), ts, ASPECT); b.apply(rec(Lh, { cx: 0.7, handed: 'Right' }), ts, ASPECT);
+    evs.push(...e.update([a, b], ts));
+  }
+  t('stop: two open palms → stop', evs.some((x) => x.type === 'stop'));
+}
+{
+  // Monk: hands pressed together (fingers straight, sideways), tips close
+  const e = new GestureEngine();
+  const R = rotY(makeHand({ fingers: STRAIGHT, thumb: 'open' }), deg(80));
+  const Lh = mirrorX(R);
+  const a = track(R, { cx: 0.495 }, 0), b = track(Lh, { cx: 0.505, handed: 'Right' }, 0);
+  const evs = [];
+  for (let ts = 0; ts <= 330; ts += 33) {
+    a.apply(rec(R, { cx: 0.495 }), ts, ASPECT); b.apply(rec(Lh, { cx: 0.505, handed: 'Right' }), ts, ASPECT);
+    evs.push(...e.update([a, b], ts));
+  }
+  t('monk: palms together → start', evs.some((x) => x.type === 'monk:start'));
+  t('monk: not mistaken for stop', !evs.some((x) => x.type === 'stop'));
+  // separate the hands
+  for (let ts = 363; ts <= 700; ts += 33) {
+    a.apply(rec(R, { cx: 0.25 }), ts, ASPECT); b.apply(rec(Lh, { cx: 0.75, handed: 'Right' }), ts, ASPECT);
+    evs.push(...e.update([a, b], ts));
+  }
+}
+{
+  // Archer: two fists → ready; back fist smaller → drawn; open back hand after 500 ms → fire
+  const e = new GestureEngine();
+  const F = makeHand({ fingers: FIST, thumb: 'tuck' });
+  const Fm = mirrorX(F);
+  const OPEN = mirrorX(makeHand({ fingers: STRAIGHT, thumb: 'open' }));
+  const a = track(F, { cx: 0.35, cy: 0.6 }, 0), b = track(Fm, { cx: 0.6, cy: 0.6, handed: 'Right' }, 0);
+  const evs = [];
+  const step = (ts, bw, bk) => {
+    a.apply(rec(F, { cx: 0.35, cy: 0.6 }), ts, ASPECT);
+    b.apply(rec(bw, { cx: 0.6, cy: 0.6, k: bk, handed: 'Right' }), ts, ASPECT);
+    evs.push(...e.update([a, b], ts).map((x) => ({ ...x, ts })));
+  };
+  for (let ts = 0; ts <= 330; ts += 33) step(ts, Fm, 2.2);
+  t('archer: two fists → ready', evs.some((x) => x.type === 'archer:ready'));
+  t('archer: two fists do NOT start warrior', !evs.some((x) => x.type === 'warrior:start'));
+  for (let ts = 363; ts <= 1000; ts += 33) step(ts, Fm, 1.6);   // pulled back → smaller
+  t('archer: one fist pulled back → drawn', evs.some((x) => x.type === 'archer:draw'));
+  for (let ts = 1033; ts <= 1100; ts += 33) step(ts, OPEN, 1.6);
+  const fire = evs.find((x) => x.type === 'archer:fire');
+  t('archer: open the back hand → fire', !!fire, fire ? `at ${fire.ts}` : evs.map((x) => x.type).join(','));
+}
+{
+  // Archer released too early → fizzle, no fire
+  const e = new GestureEngine();
+  const F = makeHand({ fingers: FIST, thumb: 'tuck' });
+  const Fm = mirrorX(F);
+  const OPEN = mirrorX(makeHand({ fingers: STRAIGHT, thumb: 'open' }));
+  const a = track(F, { cx: 0.35 }, 0), b = track(Fm, { cx: 0.6, handed: 'Right' }, 0);
+  const evs = [];
+  const step = (ts, bw, bk) => {
+    a.apply(rec(F, { cx: 0.35 }), ts, ASPECT);
+    b.apply(rec(bw, { cx: 0.6, k: bk, handed: 'Right' }), ts, ASPECT);
+    evs.push(...e.update([a, b], ts));
+  };
+  for (let ts = 0; ts <= 330; ts += 33) step(ts, Fm, 2.2);
+  for (let ts = 363; ts <= 430; ts += 33) step(ts, Fm, 1.6);
+  for (let ts = 463; ts <= 530; ts += 33) step(ts, OPEN, 1.6);
+  t('archer: early release → fizzle, no fire', evs.some((x) => x.type === 'archer:fizzle') && !evs.some((x) => x.type === 'archer:fire'));
+}
+
+const sum = document.createElement('span');
+sum.className = fail ? 'fail' : 'ok';
+sum.textContent = `\n${pass} passed, ${fail} failed\n`;
+out.appendChild(sum);
+document.title = `tests: ${pass}/${pass + fail}`;
+window.__results = { pass, fail };
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+:root {
+  --fg: #fff;
+  --bg: #000;
+  --px: 4px;            /* one "UI pixel" */
+  --font: 'VT323', ui-monospace, Menlo, monospace;
+  /* notch / home-indicator insets (0 on desktop) */
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --edge: 20px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;   /* no double-tap zoom delay on phones */
+}
+
+/* ---------- layers ---------- */
+#stage { position: fixed; inset: 0; overflow: hidden; background: var(--bg); }
+#stage > * { position: absolute; left: 0; top: 0; }
+#video, #warp, #shatter { width: 100%; height: 100%; }
+/* Mirror + cover crop. All landmark mapping in geometry.js reproduces exactly this. */
+#video { object-fit: cover; transform: scaleX(-1); }
+#warp { opacity: 0; pointer-events: none; }
+canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
+
+/* ---------- pixel box (notched-corner border) ---------- */
+.box {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow:
+    calc(var(--px) * -1) 0 0 0 var(--fg),
+    var(--px) 0 0 0 var(--fg),
+    0 calc(var(--px) * -1) 0 0 var(--fg),
+    0 var(--px) 0 0 var(--fg);
+}
+
+.btn {
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--fg);
+  background: var(--bg);
+  border: 0;
+  cursor: pointer;
+  padding: 4px 10px;
+}
+.btn:hover, .btn:focus-visible { background: var(--fg); color: var(--bg); outline: none; }
+.btn.inv { background: var(--fg); color: var(--bg); }
+.btn.inv:hover { background: var(--bg); color: var(--fg); box-shadow: inset 0 0 0 var(--px) var(--fg); }
+
+.hl { background: var(--fg); color: var(--bg); padding: 0 4px; }
+
+/* ---------- status ---------- */
+#status {
+  position: fixed;
+  left: calc(var(--edge) + var(--sal));
+  top: calc(var(--edge) + var(--sat));
+  padding: 6px 10px;
+  font-size: 18px;
+  line-height: 1.05;
+  letter-spacing: 1px;
+  max-width: calc(100vw - 100px - var(--sal) - var(--sar));
+  z-index: 5;
+}
+#status .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status .line.err { background: var(--fg); color: var(--bg); padding: 0 4px; }
+#status .cursor { animation: blink 1s steps(1) infinite; }
+#status button { font: inherit; font-size: 18px; padding: 0 6px; margin-left: 6px; }
+
+#helpBtn { position: fixed; right: calc(var(--edge) + var(--sar)); top: calc(var(--edge) + var(--sat)); z-index: 5; width: 36px; height: 32px; padding: 0; }
+
+/* ---------- jobs bar ---------- */
+#jobs {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + var(--sab));
+  transform: translateX(-50%);
+  width: min(600px, calc(100vw - 40px - var(--sal) - var(--sar)));
+  display: flex;
+  gap: 16px;
+  z-index: 5;
+}
+.job {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px 6px;
+}
+.job .icon { width: clamp(26px, 4.8vw, 42px); aspect-ratio: 1; display: block; }
+.job .icon svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+.job .name { font-size: clamp(16px, 2.4vw, 24px); letter-spacing: 1px; line-height: 1; }
+.job .hint { font-size: clamp(13px, 1.6vw, 16px); letter-spacing: 0; line-height: 1; text-align: center; white-space: nowrap; opacity: .85; }
+.job.on { background: var(--fg); color: var(--bg); }
+.job.live .hint { animation: blink .5s steps(1) infinite; }
+
+/* ---------- toast / popups ---------- */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + var(--sab) + clamp(26px, 4.8vw, 42px) + 80px);
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  font-size: 22px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  z-index: 6;
+}
+
+.popup {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px - var(--sat) - var(--sab));
+  overflow: auto;
+  padding: 16px 20px;
+  font-size: 20px;
+  line-height: 1.15;
+  z-index: 10;
+}
+.popup .title { margin: 0 0 10px; font-size: 24px; }
+.popup ul { list-style: none; margin: 0; padding: 0; }
+.popup li { margin: 0 0 8px; }
+.popup .keys { margin: 12px 0 0; opacity: .85; }
+#error p { margin: 0 0 12px; }
+.popup .actions { display: flex; justify-content: flex-end; gap: 14px; margin-top: 14px; }
+.popup .actions .btn { padding: 8px 14px; }
+
+#debug {
+  position: fixed;
+  right: 20px;
+  top: 150px;
+  margin: 0;
+  padding: 6px 8px;
+  font: 14px/1.1 var(--font);
+  background: rgba(0, 0, 0, .7);
+  color: var(--fg);
+  z-index: 4;
+  white-space: pre;
+}
+
+[hidden] { display: none !important; }
+
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ---------- touch devices ---------- */
+@media (pointer: coarse) {
+  .popup .keys { display: none; }              /* no keyboard: use the buttons */
+  #helpBtn { width: 44px; height: 40px; }      /* ≥ 40px touch target */
+  .popup .actions .btn { min-height: 40px; }
+  .btn:hover { background: var(--bg); color: var(--fg); }
+  .btn.inv:hover { background: var(--fg); color: var(--bg); box-shadow: none; }
+}
+
+/* ---------- phone portrait ---------- */
+@media (max-width: 600px) {
+  :root { --px: 3px; --edge: 16px; }
+  .job .hint { white-space: normal; }
+  #status { font-size: 16px; }
+  #status button { font-size: 16px; }
+  #jobs { gap: 10px; bottom: calc(16px + var(--sab)); width: calc(100vw - 32px - var(--sal) - var(--sar)); }
+  .job { padding: 8px 3px 6px; }
+  #toast { font-size: 18px; bottom: calc(16px + var(--sab) + 112px); }
+  .popup { font-size: 18px; padding: 14px 16px; }
+  .popup .title { font-size: 22px; }
+}
+
+/* ---------- phone landscape (short screen): slimmer role bar ---------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --px: 3px; --edge: 12px; }
+  #status { font-size: 15px; }
+  #jobs { bottom: calc(10px + var(--sab)); gap: 10px; width: min(560px, calc(100vw - 32px - var(--sal) - var(--sar))); }
+  .job { padding: 5px 3px 4px; gap: 1px; }
+  .job .icon { width: 22px; }
+  .job .name { font-size: 16px; }
+  .job .hint { font-size: 12px; white-space: nowrap; }
+  #toast { font-size: 18px; bottom: calc(10px + var(--sab) + 76px); }
+}
