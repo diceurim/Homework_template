@@ -721,6 +721,7 @@ export class ThrownDagger {
     const st = age - this.fly;
     const L = L0 * 1.5;
     // break radius: ~1.3 palm, but never more than 13% of the screen (3 daggers fly per shake)
+    if (!this.brk && w.sfx) w.sfx('stick');
     if (!this.brk) this.brk = makeBreak(this.to, Math.min(Math.max(9, this.palm * 1.3), Math.min(w.cw, w.ch) * 0.13), w);
     const fade = st > this.stay - 500 ? (this.stay - st) / 500 : 1;
     drawBreak(ctx, this.brk, st, fade, w);

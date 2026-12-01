@@ -13,6 +13,21 @@ import { mountIcons, iconSVG } from './icons.js';
 import * as ui from './ui.js';
 import { Demo, DEMO_MS } from './demo.js';
 import { initBgm } from './bgm.js';
+import { sfx } from './sfx.js';
+
+// event → sound effect (impacts are triggered where they happen on screen)
+const SFX_ON = {
+  'warrior:start': 'swordDraw', 'warrior:swing': 'swing',
+  'archer:draw': 'draw', 'archer:fire': 'loose', 'archer:fizzle': 'fizzle',
+  'wizard:start': 'charge', 'wizard:fire': 'lightning',
+  'monk:start': 'bell',
+  'sorcerer:start': 'gather', 'sorcerer:ready': 'ready', 'sorcerer:fire': 'fireball',
+  'cleric:start': 'heal',
+  'barbarian:start': 'axeDraw', 'barbarian:swing': 'swing', 'barbarian:throw': 'axeThrow',
+  'rogue:start': 'daggerReady', 'rogue:throw': 'daggerThrow',
+  'dice:grab': 'grab', 'dice:shake': 'rattle', 'dice:roll': 'roll',
+  'role:lock': 'lock', 'role:reset': 'xDone', 'stop': 'stop',
+};
 import { ring as pxRing, stroke as pxStroke, FG as PX_FG, BG as PX_BG } from './pixel.js';
 
 const params = new URLSearchParams(location.search);
@@ -91,6 +106,7 @@ const world = {
   tracks: tracker.byId, pt, palm: palmPx,
   archer: engine.archer, warp,
   snap: snapFx,
+  sfx,
 };
 
 // Copy of the (mirrored, cover-cropped) video inside `box` [x, y, w, h] in fx-canvas pixels.
@@ -320,6 +336,8 @@ function handle(e) {
   const now = performance.now();
   refreshWorld(now);
   introNote(e, now);
+  if (SFX_ON[e.type]) sfx(SFX_ON[e.type]);
+  else if (e.type === 'archer:ready' && !engine.barb.on) sfx('nock');
   switch (e.type) {
     case 'warrior:start':
       fx.add(new Sword(e.id, now));
@@ -341,6 +359,7 @@ function handle(e) {
       if (G) {
         fx.add(new ArrowShot(G.f, G.aim, G.palm, now, (target) => {
           shatter.start([target[0] * P, target[1] * P], performance.now(), video, map, fxC, P);
+          sfx('glass');
         }));
       }
       ui.toast('RANGER: LOOSE!');
@@ -385,6 +404,8 @@ function handle(e) {
         fx.add(new FireballShot(g.c, g.palm, now, (c) => {
           const t = performance.now();
           warp.melt(t, [c[0] * P, c[1] * P]);
+          sfx('boom');
+          sfx('melt');
           fx.add(new MeltFx(c, t));
         }));
       }
@@ -433,6 +454,7 @@ function handle(e) {
           : [[cw * 0.46, ch * 0.34], [cw * 0.54, ch * 0.6]];
         fx.add(new AxeThrow(axes, hits, now, (hs) => {
           shatter.split(hs.map((p) => [p[0] * P, p[1] * P]), performance.now(), video, map, fxC, P);
+          sfx('split');
         }));
       }
       ui.toast('BARBARIAN: 도끼 투척!');
@@ -594,7 +616,7 @@ function drawX() {
   pxStroke(fxCtx, [[c[0] - k, c[1] - k], [c[0] + k, c[1] + k]], 2);
   pxStroke(fxCtx, [[c[0] + k, c[1] - k], [c[0] - k, c[1] + k]], 2);
   if (x.k > 0.98) pxRing(fxCtx, c[0], c[1], r * 1.35, 1);
-  if (left !== drawX.left) { drawX.left = left; ui.toast(`X 유지: ${left}초`, 700); }
+  if (left !== drawX.left) { drawX.left = left; ui.toast(`X 유지: ${left}초`, 700); sfx('xTick'); }
 }
 
 // ---------------- intro ----------------
@@ -645,7 +667,10 @@ function introSet(key, text) {
 }
 function introNote(e, now) {
   const j = DID[e.type];
-  if (j && intro.mode === 'tour' && j === JOBS[intro.i]) intro.goodUntil = now + 1500;
+  if (j && intro.mode === 'tour' && j === JOBS[intro.i]) {
+    if (now >= intro.goodUntil) sfx('good');
+    intro.goodUntil = now + 1500;
+  }
 }
 function endTour(now) {
   intro.mode = 'pick';
