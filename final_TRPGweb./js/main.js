@@ -12,6 +12,7 @@ import { drawSkeleton } from './skeleton.js';
 import { mountIcons, iconSVG } from './icons.js';
 import * as ui from './ui.js';
 import { Demo, DEMO_MS } from './demo.js';
+import { initBgm } from './bgm.js';
 import { ring as pxRing, stroke as pxStroke, FG as PX_FG, BG as PX_BG } from './pixel.js';
 
 const params = new URLSearchParams(location.search);
@@ -44,6 +45,7 @@ let lastRender = performance.now();
 
 mountIcons();
 document.querySelector('#diceBtn .icon').innerHTML = iconSVG('dice');
+initBgm(document.querySelector('#bgmBtn'));
 if (DEBUG) $('#debug').hidden = false;
 
 // ---------------- layout ----------------
@@ -623,7 +625,13 @@ const demo = new Demo($('#demo'));
 const skipBtn = $('#skipIntro');
 const nextBtn = $('#nextIntro');
 // quiet: the guide runs once per page load (tour → pick → first class). After a class reset it stays hidden.
-const intro = { mode: 'tour', i: 0, itemAt: null, lockedAt: 0, closed: false, goodUntil: 0, diceUntil: 0, quiet: false, cache: {} };
+const WELCOME_MS = 4000;           // welcome text, then the practice tour
+const WELCOME = [
+  'GM의 안내에 따라 우리는 지금부터 직업을 선택해야 합니다.',
+  '다음의 동작들을 익히고',
+  '당신에게 가장 잘 맞는 직업을 선택하세요.',
+].join('\n');
+const intro = { mode: 'welcome', welcomeAt: null, i: 0, itemAt: null, lockedAt: 0, closed: false, goodUntil: 0, diceUntil: 0, quiet: false, cache: {} };
 engine.practice = true;              // until the tour ends, gestures are practice only
 
 function introSet(key, text) {
@@ -647,6 +655,7 @@ function endTour(now) {
   ui.toast('이제 직업을 골라요!', 1800);
 }
 function tourNext(now) {
+  if (intro.mode === 'welcome') { intro.mode = 'tour'; intro.i = 0; intro.itemAt = now; return; }
   intro.i++;
   intro.itemAt = now;
   if (intro.i >= JOBS.length) endTour(now);
@@ -654,7 +663,8 @@ function tourNext(now) {
 function startTour(now) {
   resetRoles();
   intro.quiet = false;             // INTRO button in help: the guide plays again on request
-  intro.mode = 'tour';
+  intro.mode = 'welcome';
+  intro.welcomeAt = now;
   intro.i = 0;
   intro.itemAt = now;
   intro.closed = false;
@@ -677,7 +687,22 @@ function updateIntro(now) {
     return;
   }
 
-  if (intro.quiet && intro.mode !== 'tour') { show(false); ui.setSpot(null); return; }
+  if (intro.quiet && intro.mode !== 'tour' && intro.mode !== 'welcome') { show(false); ui.setSpot(null); return; }
+  introEl.classList.toggle('welcome', intro.mode === 'welcome');
+
+  if (intro.mode === 'welcome') {
+    if (intro.welcomeAt === null) intro.welcomeAt = now;
+    if (now - intro.welcomeAt >= WELCOME_MS) { tourNext(now); return updateIntro(now); }
+    show(true);
+    introSet('title', 'TRPG.WEB 에 오신 것을 환영합니다.');
+    introSet('line', WELCOME);
+    introSet('meter', 0);
+    introSet('sub', '');
+    introSet('skip', '건너뛰기');
+    introSet('next', '1');
+    ui.setSpot(null);
+    return;
+  }
 
   if (intro.mode === 'tour') {
     if (intro.itemAt === null) intro.itemAt = now;
@@ -776,7 +801,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 function resetRoles() {
-  if (intro.mode !== 'tour') intro.quiet = true;   // RESET / C: just clear the class, no guide again
+  if (intro.mode !== 'tour' && intro.mode !== 'welcome') intro.quiet = true;   // RESET / C: just clear the class, no guide again
   stopAll();
   engine.softReset(performance.now(), 300);
   engine.unlockRole();
@@ -791,7 +816,7 @@ $('#introBtn').addEventListener('click', () => { ui.toggleHelp(false); startTour
 skipBtn.addEventListener('click', () => {
   const now = performance.now();
   if (now < intro.diceUntil) { intro.diceUntil = 0; return; }
-  if (intro.mode === 'tour') endTour(now);     // skip the practice tour → choosing starts now
+  if (intro.mode === 'tour' || intro.mode === 'welcome') endTour(now);     // skip the practice tour → choosing starts now
   else intro.closed = true;
 });
 nextBtn.addEventListener('click', () => tourNext(performance.now()));

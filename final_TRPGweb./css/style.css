@@ -73,6 +73,20 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 .hl { background: var(--fg); color: var(--bg); padding: 0 4px; }
 
 
+/* ---------- logo ---------- */
+#logo {
+  position: fixed;
+  left: calc(var(--edge) + var(--sal));
+  top: calc(var(--edge) + var(--sat) - 4px);
+  font-family: var(--font);
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: 3px;
+  color: #000;              /* demo venue has a white background → dark logo */
+  pointer-events: none;
+  z-index: 5;
+}
+
 #topBar {
   position: fixed;
   right: calc(var(--edge) + var(--sar));
@@ -84,9 +98,11 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 }
 #topBar > .btn { position: relative; height: 32px; }
 #helpBtn { width: 36px; padding: 0; }
-#diceBtn { width: 36px; padding: 0; display: grid; place-items: center; }
-#diceBtn .icon { width: 22px; height: 22px; display: block; }
-#diceBtn .icon svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+#diceBtn, #bgmBtn { width: 36px; padding: 0; display: grid; place-items: center; }
+#diceBtn .icon, #bgmBtn .icon { width: 22px; height: 22px; display: block; }
+#diceBtn .icon svg, #bgmBtn .icon svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+#bgmBtn .tip { right: 50%; transform: translateX(50%); }
+#bgmBtn.waiting .icon { animation: blink .8s steps(1) infinite; }   /* blocked until the first tap */
 
 /* ---------- jobs bar ---------- */
 /* 8 roles: one row on wide screens, 4 × 2 below 1100px */
@@ -140,7 +156,8 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   -webkit-font-smoothing: none;
   pointer-events: none;
 }
-#topBar .btn:hover .tip { background: none; color: var(--fg); }
+#topBar .tip { color: #000; }
+#topBar .btn:hover .tip { background: none; color: #000; }
 #diceBtn .tip { right: 50%; transform: translateX(50%); }
 
 /* ---------- intro ---------- */
@@ -162,6 +179,10 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 #intro .meter { height: 8px; margin: 8px auto 0; width: 60%; box-shadow: 0 0 0 2px var(--fg); }
 #intro .meter i { display: block; height: 100%; background: var(--fg); transform: scaleX(0); transform-origin: left; }
 #demo { display: block; width: min(320px, 100%); aspect-ratio: 160 / 96; margin: 8px auto 0; image-rendering: pixelated; }
+/* welcome screen: text only (no demo, no meter) */
+#intro.welcome #demo, #intro.welcome .meter, #intro.welcome .sub { display: none; }
+#intro.welcome .title { margin-top: 18px; }
+#intro.welcome .line { white-space: pre-line; margin: 14px 0 10px; line-height: 1.6; }
 #intro .title .cursor { animation: blink 1s steps(1) infinite; }
 #intro .introBtns { position: absolute; right: 6px; top: 6px; display: flex; gap: 6px; }
 #intro .introBtns .btn { font-family: var(--font-ko); font-size: 13px; padding: 3px 6px; background: rgba(0,0,0,.6); }
@@ -270,8 +291,9 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   .job .hint { font-size: 11px; }
   #toast { font-size: 18px; }
   #topBar { gap: 10px; }
+  #logo { font-size: 30px; letter-spacing: 2px; }
   #topBar > .btn { height: 40px; }
-  #helpBtn, #diceBtn { width: 44px; }
+  #helpBtn, #diceBtn, #bgmBtn { width: 44px; }
   #roleBtn { font-size: 18px; }
   #intro { top: calc(var(--edge) + var(--sat) + 120px); }
   #intro .title { font-size: 24px; }
@@ -296,6 +318,7 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   .job .name { font-size: 14px; letter-spacing: 0; }
   .job .hint { display: none; }          /* no room: gestures are in the help popup */
   #intro { top: calc(var(--edge) + var(--sat) + 8px); width: min(460px, calc(100vw - 260px)); padding: 8px 12px; }
+  #logo { font-size: 26px; }
   #intro .title { font-size: 20px; }
   #intro .line { font-size: 16px; min-height: 0; margin-top: 4px; }
   #intro .sub { font-size: 13px; margin-top: 4px; }
