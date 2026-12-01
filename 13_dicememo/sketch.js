@@ -23,6 +23,63 @@ let assetsReady = false;
 let writingViewProgress = 0;
 // 기록 화면에서 왼쪽 아래로 옮겨 그린 주사위가 시작화면 위치에서 얼마나 이동했는지(px).
 let diceScreenShift = [0, 0];
+// 지금 주사위를 그리는 배율. 휴대폰에서 화면이 열리면 작아집니다(dice3d.js도 같은 값을 씁니다).
+let diceViewScale = 1;
+// 휴대폰(폭 600px 이하)에서는 화면이 열리면 주사위를 이 비율로 줄여 왼쪽 아래 구석에 둡니다.
+const PHONE_DOCK_SCALE = .55;
+// Shop 화면: 흰 배경에 툰 셰이딩 없는 실물 주사위만 놓입니다. shopProgress는 배경이 바뀌는 정도(0 → 1)입니다.
+let shopMode = false;
+let shopProgress = 0;
+// Shop 화면에서 주사위가 안쪽(뒤)으로 갈수록 작아지는 비율. 그림자 크기도 함께 맞춥니다(dice3d.js가 정합니다).
+let diceDepthScale = 1;
+// Shop 주사위의 밝기 단계(0: 윗면 1 → 1: 윗면 6). 밝을수록 방이 어두워지고 바닥에 따뜻한 빛이 번집니다(dice3d.js가 정합니다).
+let diceGlowLevel = 0;
+let lastHintInk = '';
+// Shop 방의 색감(고정)과 주사위 둘레 바닥 빛의 색감(고정). 밝기 단계에 따라 명도만 바뀝니다.
+const SHOP_ROOM_HUE = 222, SHOP_ROOM_SAT = 8;
+const SHOP_GLOW_HUE = 34, SHOP_GLOW_SAT = 45;
+// Shop 바닥(=배경) 셰이더: 주사위 조명이 밝을수록 방 전체가 밝아집니다(윗면 1 = 어두운 방, 6 = 하얀 방).
+// 빛은 화면 가운데의 둥근 사각형 모양으로 퍼지고, 네 모서리로 갈수록 부드럽게 어두워집니다.
+// 주사위 둘레 바닥에는 늘 같은 따뜻한 빛이 밝기 단계만큼 번집니다(바닥 위 거리로 계산해 원근감이 그대로 따라옵니다).
+let floorShader;
+const FLOOR_SIZE = 5000;
+const FLOOR_VERT = `
+  precision highp float;
+  attribute vec3 aPosition;
+  uniform mat4 uModelViewMatrix;
+  uniform mat4 uProjectionMatrix;
+  varying vec2 vFloor;
+  void main() {
+    vFloor = aPosition.xy;
+    gl_Position = uProjectionMatrix * uModelViewMatrix * vec4(aPosition, 1.0);
+  }`;
+const FLOOR_FRAG = `
+  precision highp float;
+  varying vec2 vFloor;
+  uniform vec2 uResolution;
+  uniform float uLevel, uShop, uFloorSize, uSpillRadius;
+  uniform vec2 uDice;
+  uniform vec3 uMemo, uDark, uLight, uWarm;
+  float roundedBox(vec2 p, vec2 halfSize, float radius) {
+    vec2 q = abs(p) - halfSize + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+  }
+  void main() {
+    vec2 c = uResolution * 0.5, p = gl_FragCoord.xy - c;
+    float m = min(uResolution.x, uResolution.y);
+    // 둥근 사각형 빛: 화면보다 조금 작은 사각형, 모서리 반지름은 짧은 변의 22%, 경계는 18% 폭으로 부드럽게
+    float d = roundedBox(p, c - m * 0.1, m * 0.22);
+    float shape = 1.0 - smoothstep(-m * 0.12, m * 0.1, d);
+    // 가운데 밝기는 단계에 비례해 오르고, 모서리 어둠은 단계가 오를수록 옅어져 6에서는 방 전체가 하얘집니다.
+    float centerLight = mix(0.16, 1.0, uLevel);
+    float cornerLight = uLevel * uLevel;
+    vec3 room = mix(uDark, uLight, mix(cornerLight, centerLight, shape));
+    // 주사위 둘레의 따뜻한 빛
+    float dist = length(vFloor * uFloorSize - uDice) / uSpillRadius;
+    room = mix(room, uWarm, exp(-dist * dist) * (0.15 + 0.45 * uLevel));
+    gl_FragColor = vec4(mix(uMemo, room, uShop), 1.0);
+  }`;
+const colorVec = c => [red(c) / 255, green(c) / 255, blue(c) / 255];
 let faceShader;
 let textures = [];
 let loadedFaces = [];
@@ -80,18 +137,21 @@ async function setup() {
     }
   `);
   textures = loadedFaces.map(prepareImageTexture);
+  floorShader = createShader(FLOOR_VERT, FLOOR_FRAG);
   assetsReady = true;
   setupFaceButtons();
+  setupModeButtons();
   setupWriting();
   // 주사위를 클릭하거나 탭하면 스페이스바처럼 무작위로 굴립니다.
   // 기록 화면 안에서 누르면 그 화면을 닫고 시작화면으로 돌아가면서 바로 굴립니다.
   canvas.elt.addEventListener('click', event => {
-    if (!isOverDice(event) || throwState) return;
+    // Shop 화면의 주사위는 클릭으로 던지지 않고, 들어 올렸다 놓아야 던져집니다(dice3d.js).
+    if (shopMode || !isOverDice(event) || throwState) return;
     if (writingOpen) closeCurrentView();
     rollDice();
   });
   canvas.elt.addEventListener('pointermove', event => {
-    canvas.elt.style.cursor = !throwState && isOverDice(event) ? 'pointer' : '';
+    canvas.elt.style.cursor = !shopMode && !throwState && isOverDice(event) ? 'pointer' : '';
   });
   if (IS_TOUCH) adaptCopyForTouch();
   cycleInlineFaces();
@@ -156,7 +216,8 @@ function rollDice(requestedFace = null) {
   // 여러 바퀴 회전한 뒤 마지막에는 면이 바닥과 평행하게 정렬됩니다.
   const end = target.map((angle, i) => angle + Math.round(start[i] / TWO_PI) * TWO_PI + Math.floor(random(3, 6)) * TWO_PI);
   document.querySelector('.instruction').hidden = true;
-  throwState = { startTime: millis(), start, end, startX: positionX, startZ: positionZ, endX: 0, endZ: 0 };
+  // Shop 화면에서는 들어 올린 그 칸에 다시 떨어집니다.
+  throwState = { startTime: millis(), start, end, startX: positionX, startZ: positionZ, endX: shopMode ? positionX : 0, endZ: shopMode ? positionZ : 0, shop: shopMode };
 }
 
 function updateThrow() {
@@ -175,7 +236,10 @@ function updateThrow() {
   if (t === 1) {
     diceRotation = diceRotation.map(angle => ((angle % TWO_PI) + TWO_PI) % TWO_PI);
     lift = 0;
+    const thrownInShop = throwState.shop;
     throwState = null;
+    // Shop 화면에서 굴린 주사위는 굴리는 경험만 주고, 기록 화면은 열지 않습니다.
+    if (thrownInShop) return;
     setActiveFace(getTopFace());
     if (getTopFace() === 1) openWriting();
     else if (getTopFace() === 2) openWriting('overlay');
@@ -208,21 +272,33 @@ function supportHeight() {
 function draw() {
   if (!assetsReady) return;
   updateThrow();
-  const sceneColor = '#121212';
+  shopProgress = lerp(shopProgress, shopMode ? 1 : 0, 1 - Math.exp(-Math.min(deltaTime, 100) / 120));
+  if (Math.abs(shopProgress - (shopMode ? 1 : 0)) < .001) shopProgress = shopMode ? 1 : 0;
+  // Shop 화면의 방: 색감은 푸른 기가 살짝 도는 회색으로 고정하고 명도만 바뀝니다. 윗면 1은 어두운 방(8%), 6은 하얀 방(97%).
+  // 화면 안쪽의 실제 색은 아래 바닥 셰이더가 정하고, 여기 배경색은 바닥이 닿지 않는 곳(모서리 쪽)과 같은 색입니다.
+  const roomDark = color(`hsl(${SHOP_ROOM_HUE}, ${SHOP_ROOM_SAT}%, 8%)`);
+  const roomLight = color(`hsl(${SHOP_ROOM_HUE}, ${SHOP_ROOM_SAT}%, 97%)`);
+  const sceneColor = lerpColor(color('#121212'), lerpColor(roomDark, roomLight, diceGlowLevel * diceGlowLevel), shopProgress);
   background(sceneColor);
+  // Shop 안내 글자색: 방이 밝아지면 진한 회색, 어두우면 밝은 회색으로 바꿔 어느 단계에서도 읽히게 합니다.
+  const hintInk = diceGlowLevel > 0.55 ? '#6f7178' : '#b4b6bc';
+  if (hintInk !== lastHintInk) { lastHintInk = hintInk; document.body.style.setProperty('--shop-hint-ink', hintInk); }
   positionMemo();
-  const viewScale = Math.min(width / 520, height / 760, 1.25);
   // 카메라 시선을 정지한 주사위 중심에 맞춰 모든 화면 크기에서 중앙에 배치합니다.
   const centerY = FLOOR_Y - DICE_SIZE / 2;
   camera(380, centerY - 510, 760, 0, centerY, 0, 0, 1, 0);
   // 투영 범위를 이동해 창 크기에 관계없이 화면에서 정확히 5px 아래로 배치합니다.
   // 화면 전환 시 주사위를 왼쪽 아래로 부드럽게 이동합니다.
-  const destination = writingOpen && writingMode !== 'find' ? 1 : 0;
+  // 휴대폰에서는 F 발견하기에서도 주사위가 카드를 가리지 않도록 구석으로 옮깁니다. L 유희하기는 물리 주사위 위치를 따릅니다.
+  const docked = width <= 600 && !lollingWorld;
+  const destination = writingOpen && (writingMode !== 'find' || docked) ? 1 : 0;
   writingViewProgress = lerp(writingViewProgress, destination, 1 - Math.exp(-Math.min(deltaTime, 100) / 170));
   if (Math.abs(writingViewProgress - destination) < .001) writingViewProgress = destination;
+  const viewScale = Math.min(width / 520, height / 760, 1.25) * (docked ? lerp(1, PHONE_DOCK_SCALE, writingViewProgress) : 1);
+  diceViewScale = viewScale;
   const halfSize = DICE_SIZE * viewScale * .78;
-  const targetX = lollingWorld ? lollingWorld.dice.position.x : Math.max(width * .082, halfSize + 20) + 30; //오른쪽으로 30위
-  const targetY = lollingWorld ? lollingWorld.dice.position.y : height - Math.max(height * .13, halfSize + 16) - 30; // 위로 30위
+  const targetX = lollingWorld ? lollingWorld.dice.position.x : docked ? halfSize + 16 : Math.max(width * .082, halfSize + 20) + 30; //오른쪽으로 30위
+  const targetY = lollingWorld ? lollingWorld.dice.position.y : docked ? height - halfSize - 16 : height - Math.max(height * .13, halfSize + 16) - 30; // 위로 30위
   const offsetX = (targetX - width / 2) * writingViewProgress / viewScale;
   const screenOffset = (5 - (targetY - height / 2 + 5) * writingViewProgress) / viewScale;
   diceScreenShift = [(targetX - width / 2) * writingViewProgress, (targetY - height / 2 - 5) * writingViewProgress];
@@ -234,19 +310,49 @@ function draw() {
   push();
   translate(0, FLOOR_Y + 1, 0);
   rotateX(HALF_PI);
-  fill(sceneColor);
-  plane(5000, 5000);
+  if (shopProgress > 0) {
+    shader(floorShader);
+    floorShader.setUniform('uResolution', [width * pixelDensity(), height * pixelDensity()]);
+    floorShader.setUniform('uLevel', diceGlowLevel);
+    floorShader.setUniform('uShop', shopProgress);
+    floorShader.setUniform('uFloorSize', FLOOR_SIZE);
+    floorShader.setUniform('uDice', [positionX, positionZ]);
+    floorShader.setUniform('uSpillRadius', DICE_SIZE * 1.6 * diceDepthScale);
+    floorShader.setUniform('uMemo', colorVec(color('#121212')));
+    floorShader.setUniform('uDark', colorVec(roomDark));
+    floorShader.setUniform('uLight', colorVec(roomLight));
+    floorShader.setUniform('uWarm', colorVec(color(`hsl(${SHOP_GLOW_HUE}, ${SHOP_GLOW_SAT + 20}%, 72%)`)));
+    plane(FLOOR_SIZE, FLOOR_SIZE);
+    resetShader();
+  } else {
+    fill(sceneColor);
+    plane(FLOOR_SIZE, FLOOR_SIZE);
+  }
   pop();
-  for (let i = writingOpen ? 0 : 10; i > 0; i--) {
+  for (let i = writingOpen || shopProgress === 1 ? 0 : 10; i > 0; i--) {
     push();
     // Y축은 아래 방향: 밑면(150) < 그림자(150.32~150.5) < 바닥(151).
     // 그림자가 밑면 앞에서 깊이 버퍼를 차지하지 않도록 바닥 쪽에 배치합니다.
     translate(positionX, FLOOR_Y + 0.5 - (10 - i) * 0.02, positionZ);
     rotateX(HALF_PI);
-    fill(0, 0, 0, (1 - lift / 350) * 12);
+    // Shop 화면에서는 아래의 또렷한 그림자로 바뀌므로, 이 번진 그림자는 사라집니다.
+    fill(0, 0, 0, (1 - lift / 350) * 12 * (1 - shopProgress));
     ellipse(0, 0, DICE_SIZE * (1.2 + i * 0.08 + lift / 220), DICE_SIZE * (1.2 + i * 0.08 + lift / 220));
     pop();
   }
+  // Shop 화면의 그림자: 위와 같은 자리·모양이지만 번지지 않고 가장자리가 또렷한 한 겹입니다.
+  // 번진 그림자 겹(150.32~150.5)보다 살짝 위(150.25)에 두어 깊이 비교에서 가려지지 않게 합니다.
+  if (shopProgress > 0 && !writingOpen) {
+    push();
+    translate(positionX, FLOOR_Y + 0.25, positionZ);
+    rotateX(HALF_PI);
+    fill(0, 0, 0, (1 - lift / 350) * 38 * shopProgress);
+    const size = DICE_SIZE * diceDepthScale * (1.5 + lift / 220);
+    ellipse(0, 0, size, size, 72);
+    pop();
+  }
+  // 3D 주사위(dice3d.js)를 불러왔으면 그쪽이 주사위를 그리고, 여기서는 바닥 그림자만 남깁니다.
+  if (window.glbDiceReady) return;
   push();
   translate(positionX, FLOOR_Y - supportHeight() - lift, positionZ);
   rotateX(diceRotation[0]);
@@ -267,7 +373,7 @@ function draw() {
 }
 
 function keyPressed(event) {
-  if (writingOpen) return;
+  if (writingOpen || shopMode) return;
   if (event.code === 'Space' && !event.target.isContentEditable && !['INPUT', 'SUMMARY', 'TEXTAREA'].includes(event.target.tagName)) {
     event.preventDefault();
     if (!event.repeat) rollDice();
@@ -372,6 +478,15 @@ function positionMemo() {
   memoElement.style.padding = noteSize < 120 ? '8px' : '16px';
 }
 
+// 주사위가 넘어가며 바닥에 닿을 때의 '탁' 소리: 던질 때의 '타탁다닥' 중 한 번의 충돌음을 그대로 씁니다.
+function playTipImpact(strength = 1) {
+  try {
+    ensureDiceAudio();
+    if (!diceAudio || !impactNoise) return;
+    diceAudio.resume().then(() => playDiceImpact(diceAudio.currentTime + 0.005, 0.38 * strength)).catch(() => {});
+  } catch (_) {}
+}
+
 function ensureDiceAudio() {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) return;
@@ -385,7 +500,7 @@ function ensureDiceAudio() {
 }
 
 function getDiceScreenBounds() {
-  const scale = Math.min(width / 520, height / 760, 1.25);
+  const scale = diceViewScale;
   const horizontal = Math.hypot(380, 760);
   const distance = Math.hypot(horizontal, 510);
   const centerY = FLOOR_Y - DICE_SIZE / 2;
@@ -423,6 +538,18 @@ function setActiveFace(value) {
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-pressed', String(selected));
   });
+}
+
+// 시작 화면 오른쪽 위 Shop 버튼과 Shop 화면 왼쪽 위 Memo 버튼으로 두 화면을 오갑니다.
+function setupModeButtons() {
+  document.getElementById('shopButton').addEventListener('click', () => setShopMode(true));
+  document.getElementById('memoButton').addEventListener('click', () => setShopMode(false));
+}
+function setShopMode(on) {
+  if (writingOpen) return;
+  shopMode = on;
+  document.body.classList.toggle('is-shop', on);
+  if (!on && !throwState) document.querySelector('.instruction').hidden = false;
 }
 
 function setupFaceButtons() {

@@ -1,8 +1,9 @@
 import { CFG } from './config.js';
 import {
   FG, BG, add, sub, mul, len, norm, lerp2, avg, ease,
-  line, stroke, ring, smooth, jag, spark,
+  line, stroke, ring, smooth, jag, spark, fillPoly, fillCircle, bitmap,
 } from './pixel.js';
+import { Die3D, drawDie3D, showFace } from './dice3d.js';
 
 // All effects draw on the fx canvas in pixel units. `w` (world) gives:
 //   now, cw, ch, P, tracks(Map), pt(track,i) → [x,y] px, palm(track) → px, archer, warp
@@ -26,6 +27,7 @@ export class Sword {
     this.swingT = -1e9;
     this.sweep = 2.3;
     this.dirS = null;
+    this.len = 3.2;         // weapon length, palm units
   }
 
   swing(now, sx, w) {
@@ -57,7 +59,7 @@ export class Sword {
     const ang = a + off;
     const d = [Math.cos(ang), Math.sin(ang)];
     const n = [-d[1], d[0]];
-    const L = palm * 3.2 * ease(Math.min(1, age / 200));
+    const L = palm * this.len * ease(Math.min(1, age / 200));
     const guard = add(base, mul(d, palm * 0.25));
     const tip = add(guard, mul(d, L));
     const bw = Math.max(2, Math.round(palm * 0.14));
@@ -88,13 +90,7 @@ export class Sword {
       ctx.globalAlpha = 1;
     }
 
-    // grip, guard, blade
-    stroke(ctx, [sub(base, mul(d, palm * 0.7)), guard], Math.max(2, bw - 1));
-    stroke(ctx, [add(guard, mul(n, palm * 0.7)), sub(guard, mul(n, palm * 0.7))], bw);
-    stroke(ctx, [guard, sub(tip, mul(d, bw))], bw + 1);
-    stroke(ctx, [sub(tip, mul(d, bw * 1.5)), tip], Math.max(1, bw - 1));
-    ctx.fillStyle = BG;
-    line(ctx, ...add(guard, mul(d, 2)), ...sub(tip, mul(d, palm * 0.4)), 1); // fuller (groove)
+    this.drawWeapon(ctx, { base, guard, tip, d, n, palm, bw, L, w });
 
     // spawn sparkle
     if (age < 400) {
@@ -102,6 +98,95 @@ export class Sword {
         const p = add(lerp2(guard, tip, Math.random()), mul(n, (Math.random() - 0.5) * palm));
         spark(ctx, p[0], p[1]);
       }
+    }
+    return true;
+  }
+
+  // grip, guard, blade
+  drawWeapon(ctx, { base, guard, tip, d, n, palm, bw }) {
+    stroke(ctx, [sub(base, mul(d, palm * 0.7)), guard], Math.max(2, bw - 1));
+    stroke(ctx, [add(guard, mul(n, palm * 0.7)), sub(guard, mul(n, palm * 0.7))], bw);
+    stroke(ctx, [guard, sub(tip, mul(d, bw))], bw + 1);
+    stroke(ctx, [sub(tip, mul(d, bw * 1.5)), tip], Math.max(1, bw - 1));
+    ctx.fillStyle = BG;
+    line(ctx, ...add(guard, mul(d, 2)), ...sub(tip, mul(d, palm * 0.4)), 1); // fuller (groove)
+  }
+}
+
+// ---------------- BARBARIAN ----------------
+// An axe in each fist. The haft runs back through the fist past the wrist, so when the fists are
+// crossed (X) the two hafts cross too. The bearded head sits on the outer side.
+export class Axe extends Sword {
+  constructor(id, now) {
+    super(id, now);
+    this.job = 'barbarian';
+    this.len = 2.6;
+    this.last = null;      // last drawn geometry (used when the axes are thrown)
+  }
+  drawWeapon(ctx, o) {
+    const { base, tip, d, n, palm, bw, w } = o;
+    this.last = { base, tip, d, palm, bw };
+    drawAxe(ctx, base, tip, d, n, palm, bw, o.outward ?? (Math.sign(base[0] - w.cw / 2) || 1));
+  }
+}
+
+// draws one axe: haft from behind `base` to past `tip`, head near `tip` on the `outward` side
+export function drawAxe(ctx, base, tip, d, n, palm, bw, outward) {
+  {
+    const nn = mul(n, Math.sign(n[0] * outward) || 1);
+    const hw = Math.max(2, bw);
+    stroke(ctx, [sub(base, mul(d, palm * 2.0)), add(tip, mul(d, palm * 0.15))], hw);   // haft
+    const H = palm * 0.95;
+    const P = (u, v) => add(add(tip, mul(d, u)), mul(nn, v));
+    const head = [P(-0.95 * H, 0.15 * H), P(-1.45 * H, 1.0 * H), P(-1.05 * H, 1.32 * H), P(-0.45 * H, 1.45 * H),
+      P(0.05 * H, 1.32 * H), P(0.3 * H, 1.0 * H), P(-0.1 * H, 0.15 * H)];
+    const spike = [P(-0.75 * H, 0), P(-0.45 * H, -0.55 * H), P(-0.2 * H, 0)];
+    for (const poly of [head, spike]) {
+      ctx.fillStyle = BG;
+      for (let i = 0; i < poly.length; i++) line(ctx, ...poly[i], ...poly[(i + 1) % poly.length], 3);
+      fillPoly(ctx, poly);
+    }
+    ctx.fillStyle = FG;
+    fillPoly(ctx, head);
+    fillPoly(ctx, spike);
+    // bevel line along the cutting edge + a rivet
+    ctx.fillStyle = BG;
+    line(ctx, ...P(-1.15 * H, 1.0 * H), ...P(0.05 * H, 1.0 * H), 1);
+    ctx.fillRect(Math.round(P(-0.55 * H, 0.35 * H)[0]), Math.round(P(-0.55 * H, 0.35 * H)[1]), 2, 2);
+  }
+}
+
+// Both axes leave the fists, spin toward the screen (growing), and bite into the glass at `hits`.
+// On impact the stuck axes are drawn into this frame, then onImpact() splits the screen in half.
+export class AxeThrow {
+  constructor(axes, hits, now, onImpact) {
+    this.job = 'barbarian';
+    this.axes = axes;      // [{ c, ang, palm, bw, outward }]
+    this.hits = hits;      // fx px
+    this.t0 = now;
+    this.dur = 420;
+    this.onImpact = onImpact;
+  }
+  draw(ctx, w) {
+    const k = Math.min(1, (w.now - this.t0) / this.dur);
+    const e = k * k;
+    this.axes.forEach((a, i) => {
+      const to = this.hits[i];
+      const c = lerp2(a.c, to, e);
+      // spin while flying, end blade-first (head buried, haft sticking out and up)
+      const endAng = Math.atan2(-1, a.outward * 0.55);
+      const ang = k < 1 ? a.ang + k * Math.PI * 4 * a.outward : endAng;
+      const s = 1 + e * 0.5;
+      const d = [Math.cos(ang), Math.sin(ang)];
+      const n = [-d[1], d[0]];
+      const L = a.palm * 2.6 * s;
+      const tip = k < 1 ? add(c, mul(d, L * 0.5)) : add(to, mul(d, a.palm * 0.4 * s));
+      const base = sub(tip, mul(d, L));
+      drawAxe(ctx, base, tip, d, n, a.palm * s, Math.max(2, Math.round(a.bw * s)), a.outward);
+    });
+    if (k >= 1) {
+      if (this.onImpact) { this.onImpact(this.hits); this.onImpact = null; }
+      return false;
     }
     return true;
   }
@@ -143,6 +228,7 @@ export function archerGeom(w) {
 export function drawArcher(ctx, w) {
   const G = archerGeom(w);
   if (!G) return false;
+  if (G.A.phase === 'ready' && w.barbOn) return false;   // axes are out: the bow appears only once a fist is drawn
   const { f, b, aim, palm, A } = G;
   const n = [-aim[1], aim[0]];
   const R = palm * 1.6;
@@ -363,6 +449,483 @@ export class MonkFx {
   }
 }
 
+// ---------------- SORCERER ----------------
+const FIRE = ['#6b1200', '#e8390e', '#ff8a1c', '#ffd23f', '#fffbe6'];   // outer → core
+const palmCenter = (w, t) => avg([0, 5, 9, 13, 17].map((i) => w.pt(t, i)));
+
+export function drawFireball(ctx, c, r, now, wobble = 1) {
+  if (r < 1) return;
+  const j = () => (Math.random() - 0.5) * wobble;
+  // flame tongues licking upward
+  ctx.fillStyle = FIRE[1];
+  const n = Math.max(5, Math.round(r * 0.9));
+  for (let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+    const rr = r * (0.85 + Math.random() * 0.55);
+    fillCircle(ctx, c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr - Math.random() * r * 0.25, Math.max(1, r * 0.18));
+  }
+  ctx.fillStyle = BG;
+  fillCircle(ctx, c[0], c[1], r + 1);
+  const pulse = 1 + Math.sin(now / 70) * 0.04;
+  [1, 0.8, 0.58, 0.34].forEach((k, i) => {
+    ctx.fillStyle = FIRE[i + 1];
+    fillCircle(ctx, c[0] + j(), c[1] + j(), r * k * pulse);
+  });
+  ctx.fillStyle = FIRE[4];
+  fillCircle(ctx, c[0], c[1] - r * 0.08, r * 0.16);
+}
+
+export class SorcererFx {
+  constructor(ids, now) {
+    this.job = 'sorcerer';
+    this.ids = ids;
+    this.t0 = now;
+    this.readyAt = null;
+    this.motes = [];
+  }
+  ready(now) { this.readyAt = now; }
+  center(w) {
+    const ts = this.ids.map((id) => w.tracks.get(id));
+    if (ts.some((t) => !t)) return null;
+    return { c: avg(ts.map((t) => palmCenter(w, t))), palm: (w.palm(ts[0]) + w.palm(ts[1])) / 2 };
+  }
+  draw(ctx, w) {
+    const g = this.center(w);
+    if (!g) return false;
+    const age = w.now - this.t0;
+    if (age > CFG.maxFxMs) return false;
+    const { c, palm } = g;
+    const k = Math.min(1, age / CFG.cupChargeMs);
+    const full = this.readyAt !== null;
+
+    // embers spiral in from around the hands
+    if (!full || Math.random() < 0.4) {
+      for (let i = 0; i < 3; i++) this.motes.push({ a: Math.random() * Math.PI * 2, r: palm * (1.6 + Math.random() * 1.2), v: 0.004 + Math.random() * 0.004, t: w.now });
+    }
+    const R = palm * (0.18 + 0.5 * ease(k));
+    this.motes = this.motes.filter((m) => m.r > R * 0.6);
+    for (const m of this.motes) {
+      m.r -= palm * 0.06;
+      m.a += 0.12;
+      ctx.fillStyle = FIRE[2 + (m.r < palm ? 1 : 0)];
+      const x = Math.round(c[0] + Math.cos(m.a) * m.r), y = Math.round(c[1] + Math.sin(m.a) * m.r);
+      ctx.fillRect(x, y, 2, 2);
+    }
+    drawFireball(ctx, c, R, w.now, full ? 2 : 1);
+
+    // charge meter (10 cells) under the ball
+    const seg = 10, sz = 3, gap = 1;
+    const x0 = Math.round(c[0] - (seg * (sz + gap)) / 2), y0 = Math.round(c[1] + palm * 1.9);
+    const lit = Math.round(k * seg);
+    const blink = full && Math.floor(w.now / 110) % 2 === 0;
+    for (let i = 0; i < seg; i++) {
+      const x = x0 + i * (sz + gap);
+      ctx.fillStyle = BG; ctx.fillRect(x - 1, y0 - 1, sz + 2, sz + 2);
+      ctx.fillStyle = i < lit ? (blink ? FG : FIRE[2]) : FG;
+      if (i < lit) ctx.fillRect(x, y0, sz, sz);
+      else { ctx.fillRect(x, y0, sz, 1); ctx.fillRect(x, y0 + sz - 1, sz, 1); }
+    }
+    if (full) {
+      const rr = R * (1.3 + ((w.now - this.readyAt) % 500) / 500 * 0.9);
+      ring(ctx, c[0], c[1], rr, 1);
+    }
+    return true;
+  }
+}
+
+// The finished fireball flies at the viewer, filling the screen, then the image melts (warp layer).
+export class FireballShot {
+  constructor(c, palm, now, onImpact) {
+    this.job = 'sorcerer';
+    this.c = c;
+    this.r0 = palm * 0.7;
+    this.t0 = now;
+    this.dur = 420;
+    this.onImpact = onImpact;
+  }
+  draw(ctx, w) {
+    const k = (w.now - this.t0) / this.dur;
+    if (k >= 1) {
+      if (this.onImpact) { this.onImpact(this.c); this.onImpact = null; }
+      return false;
+    }
+    const e = k * k * k;
+    const c = lerp2(this.c, [w.cw / 2, w.ch / 2], e * 0.5);
+    const r = this.r0 + (Math.hypot(w.cw, w.ch) * 0.75 - this.r0) * e;
+    drawFireball(ctx, c, r, w.now, 2 + r * 0.05);
+    return true;
+  }
+}
+
+// keeps the SORCERER role "live" in the bar while the warp layer melts the screen (no drawing)
+export class MeltFx {
+  constructor(c, now) {
+    this.job = 'sorcerer';
+    this.t0 = now;
+    this.dur = 3400;
+  }
+  draw(ctx, w) { return w.now - this.t0 <= this.dur; }
+}
+
+// ---------------- CLERIC ----------------
+// A big pixel hand (palm down, fingers to the side) comes down onto the top of the head and pats it.
+const PAT_HAND = [
+  '..........#########...',
+  '.......############...',
+  '..##################..',
+  '.####################.',
+  '.###########ooooooo##.',
+  '.####################.',
+  '.###########oooooooo#.',
+  '.####################.',
+  '..##########ooooooo#..',
+  '...################...',
+  '.....##########.......',
+];
+const PLUS = ['.#.', '###', '.#.'];
+const HEAL = '#7dffa0';
+
+export class HealFx {
+  constructor(now, head) {
+    this.job = 'cleric';
+    this.t0 = now;
+    this.dur = 3400;
+    this.head = head;        // () => { x, y, w } in fx px (top of head + head width)
+    this.h = null;
+    this.plus = [];
+  }
+  draw(ctx, w) {
+    const age = w.now - this.t0;
+    if (age > this.dur) return false;
+    const hd = this.head();
+    this.h = this.h ? { x: this.h.x + (hd.x - this.h.x) * 0.3, y: this.h.y + (hd.y - this.h.y) * 0.3, w: this.h.w + (hd.w - this.h.w) * 0.2 } : hd;
+    const { x, y } = this.h;
+    const hw = Math.max(12, this.h.w);
+    const cell = Math.max(1, hw / 18);
+
+    // descend (0–500), pat ×3 (500–2500), rise away (2500–3100)
+    let dy;
+    if (age < 500) dy = -(1 - ease(age / 500)) * w.ch * 0.6;
+    else if (age < 2500) dy = -Math.abs(Math.sin(((age - 500) / 2000) * Math.PI * 3)) * hw * 0.35;
+    else dy = -ease((age - 2500) / 600) * w.ch * 0.6;
+    const sway = age >= 500 && age < 2500 ? Math.sin(((age - 500) / 2000) * Math.PI * 6) * hw * 0.04 : 0;
+    const tilt = age >= 500 && age < 2500 ? Math.sin(((age - 500) / 2000) * Math.PI * 6) * 0.08 : 0;
+    const handC = [x + sway, y - PAT_HAND.length * cell * 0.5 + dy + cell];
+
+    // halo + rising plus signs while patting
+    if (age > 450 && age < 2900) {
+      const pulse = 0.5 + 0.5 * Math.sin(age / 120);
+      ctx.globalAlpha = 0.35 + 0.35 * pulse;
+      ctx.fillStyle = HEAL;
+      for (let a = 0; a < Math.PI * 2; a += 0.08) {
+        ctx.fillRect(Math.round(x + Math.cos(a) * hw * 0.62), Math.round(y + hw * 0.55 + Math.sin(a) * hw * 0.8), 2, 2);
+      }
+      ctx.globalAlpha = 1;
+      if (Math.random() < 0.35) this.plus.push({ x: x + (Math.random() - 0.5) * hw * 1.4, y: y + hw * (0.3 + Math.random()), t: w.now });
+    }
+    this.plus = this.plus.filter((p) => w.now - p.t < 1100);
+    for (const p of this.plus) {
+      const k = (w.now - p.t) / 1100;
+      if (k > 0.8 && Math.floor(w.now / 60) % 2) continue;
+      const py = p.y - k * hw * 0.9;
+      const s = Math.max(1, Math.round(cell * 0.9));
+      bitmap(ctx, PLUS, [p.x, py], s);
+      ctx.fillStyle = HEAL;
+      ctx.fillRect(Math.round(p.x - s / 2), Math.round(py - s * 1.5), s, s * 3);
+      ctx.fillRect(Math.round(p.x - s * 1.5), Math.round(py - s / 2), s * 3, s);
+    }
+    bitmap(ctx, PAT_HAND, handC, cell, tilt, x > w.cw / 2);
+    return true;
+  }
+}
+
+// ---------------- ROGUE ----------------
+// small dagger pointing along d, tip at `tip`, total length L
+export function drawDagger(ctx, tip, d, L, s = 1) {
+  const n = [-d[1], d[0]];
+  const guard = sub(tip, mul(d, L * 0.6));
+  const pommel = sub(tip, mul(d, L));
+  stroke(ctx, [guard, sub(tip, mul(d, 1))], s + 1);
+  stroke(ctx, [add(guard, mul(n, L * 0.18)), sub(guard, mul(n, L * 0.18))], s);
+  stroke(ctx, [guard, pommel], s);
+  spark(ctx, pommel[0] - 1, pommel[1] - 1, 2);
+}
+
+export class RogueFx {
+  constructor(id, now) {
+    this.job = 'rogue';
+    this.id = id;
+    this.ids = [id];
+    this.t0 = now;
+    this.last = now;
+    this.reload = 0;
+  }
+  thrown(now) { this.last = now; this.reload = now + 160; }
+  // where the held dagger floats: above the thumb tip
+  spot(w) {
+    const t = w.tracks.get(this.id);
+    if (!t) return null;
+    const palm = w.palm(t);
+    const th = w.pt(t, 4);
+    return { p: [th[0], th[1] - palm * 0.55], palm };
+  }
+  draw(ctx, w) {
+    const g = this.spot(w);
+    if (!g) return false;
+    const idle = w.now - this.last;
+    if (idle > CFG.maxFxMs) return false;
+    if (blinkOut(idle, CFG.maxFxMs)) return true;
+    if (w.now < this.reload) return true;
+    const { p, palm } = g;
+    const bob = Math.sin(w.now / 160) * palm * 0.06;
+    const L = palm * 0.95 * ease(Math.min(1, (w.now - Math.max(this.t0, this.reload)) / 150));
+    drawDagger(ctx, [p[0], p[1] - L * 0.5 + bob], [0, -1], L);
+    if (Math.floor(w.now / 300) % 4 === 0) spark(ctx, p[0] + palm * 0.15, p[1] - L * 0.6 + bob);
+    return true;
+  }
+}
+
+// A thrown dagger: flies toward the screen (grows), then sticks into it with a small crack.
+export class ThrownDagger {
+  constructor(from, dir, palm, now, w, delay = 0) {
+    this.job = 'rogue';
+    this.from = from;
+    this.t0 = now + delay;
+    this.fly = 200;
+    this.stay = 2600;
+    this.palm = palm;
+    const diag = Math.hypot(w.cw, w.ch);
+    const u = norm(dir);
+    const spread = (Math.random() - 0.5) * 1.1;
+    const uu = [u[0] * Math.cos(spread) - u[1] * Math.sin(spread), u[0] * Math.sin(spread) + u[1] * Math.cos(spread)];
+    const p = add(from, mul(uu, diag * (0.16 + Math.random() * 0.16)));
+    this.to = [Math.max(w.cw * 0.06, Math.min(w.cw * 0.94, p[0])), Math.max(w.ch * 0.06, Math.min(w.ch * 0.78, p[1]))];
+    this.d = norm(sub(this.to, from));
+    if (len(sub(this.to, from)) < 2) this.d = [0, -1];
+    this.brk = null;      // local glass break, made at impact
+  }
+  draw(ctx, w) {
+    const age = w.now - this.t0;
+    if (age < 0) return true;
+    if (age > this.fly + this.stay) return false;
+    const L0 = this.palm * 0.95;
+    if (age < this.fly) {
+      const k = age / this.fly;
+      const p = lerp2(this.from, this.to, ease(k));
+      drawDagger(ctx, p, this.d, L0 * (1 + k * 0.7));
+      ctx.globalAlpha = 0.5;
+      stroke(ctx, [sub(p, mul(this.d, L0 * 2.4)), sub(p, mul(this.d, L0 * 1.7))], 1, false);
+      ctx.globalAlpha = 1;
+      return true;
+    }
+    const st = age - this.fly;
+    const L = L0 * 1.5;
+    // break radius: ~1.3 palm, but never more than 13% of the screen (3 daggers fly per shake)
+    if (!this.brk) this.brk = makeBreak(this.to, Math.min(Math.max(9, this.palm * 1.3), Math.min(w.cw, w.ch) * 0.13), w);
+    const fade = st > this.stay - 500 ? (this.stay - st) / 500 : 1;
+    drawBreak(ctx, this.brk, st, fade, w);
+    if (blinkOut(st, this.stay)) return true;
+    // stuck: tip buried in the glass, so only the hilt and a bit of blade show (foreshortened)
+    const wob = st < 260 ? Math.sin(st / 18) * 0.25 * (1 - st / 260) : 0;
+    const a = Math.atan2(this.d[1], this.d[0]) + wob;
+    const dd = [Math.cos(a), Math.sin(a)];
+    drawDagger(ctx, this.to, dd, L * 0.85, 2);
+    ctx.fillStyle = BG;
+    ctx.fillRect(Math.round(this.to[0]) - 1, Math.round(this.to[1]) - 1, 3, 3);
+    return true;
+  }
+}
+
+// Local glass break around a dagger hit (same idea as the RANGER full-screen shatter, but small):
+// the screen image inside the radius cracks, the inner pieces fall away leaving a dark hole,
+// the outer ring stays cracked. Pieces carry a snapshot of the video taken at impact.
+function makeBreak(c, R, w) {
+  const N = 7;
+  const box = [Math.floor(c[0] - R * 1.4), Math.floor(c[1] - R * 1.4), Math.ceil(R * 2.8), Math.ceil(R * 2.8)];
+  const img = w.snap ? w.snap(box) : null;
+  const ang = Array.from({ length: N }, (_, j) => (j / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.6);
+  const radii = [0, 0.34, 0.7, 1];
+  const V = radii.map((r, i) => ang.map((an) => {
+    if (i === 0) return c;
+    const rr = r * R * (1 + (Math.random() - 0.5) * 0.3);
+    const aa = an + (Math.random() - 0.5) * 0.15;
+    return [c[0] + Math.cos(aa) * rr, c[1] + Math.sin(aa) * rr];
+  }));
+  const shards = [];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < N; j++) {
+      const j1 = (j + 1) % N;
+      const poly = i === 0 ? [c, V[1][j], V[1][j1]] : [V[i][j], V[i][j1], V[i + 1][j1], V[i + 1][j]];
+      const m = poly.reduce((acc, q) => [acc[0] + q[0] / poly.length, acc[1] + q[1] / poly.length], [0, 0]);
+      const out = norm(sub(m, c));
+      // inner two rings break out; on the outer ring only some pieces drop
+      const fall = i < 2 || Math.random() < 0.35;
+      shards.push({
+        poly, m, fall,
+        delay: 90 + i * 80 + Math.random() * 90,
+        vx: out[0] * (12 + Math.random() * 22), vy: -Math.random() * 18 + out[1] * 8,
+        vr: (Math.random() - 0.5) * 6,
+      });
+    }
+  }
+  const cracks = [];
+  for (let j = 0; j < N; j++) cracks.push(jag(c, V[3][j], 2, R * 0.08));
+  for (let i = 1; i <= 3; i++) cracks.push([...V[i], V[i][0]]);
+  // a few hairline cracks running past the break
+  for (let k = 0; k < 3; k++) {
+    const an = Math.random() * Math.PI * 2;
+    const p0 = [c[0] + Math.cos(an) * R, c[1] + Math.sin(an) * R];
+    cracks.push(jag(p0, [c[0] + Math.cos(an) * R * 1.7, c[1] + Math.sin(an) * R * 1.7], 2, R * 0.1));
+  }
+  return { c, R, box, img, shards, cracks };
+}
+
+function drawBreak(ctx, b, st, fade, w) {
+  const G = 420;   // gravity, fx px / s²
+  ctx.globalAlpha = fade;
+  // the hole left where pieces fell out
+  ctx.fillStyle = '#0a0a0a';
+  for (const s of b.shards) if (s.fall && st > s.delay) fillPoly(ctx, s.poly);
+  // cracks spread fast from the hit, then stay
+  const grow = Math.min(1, st / 140);
+  for (const cr of b.cracks) {
+    const n = Math.max(2, Math.ceil(cr.length * grow));
+    stroke(ctx, cr.slice(0, n), 1);
+  }
+  // falling pieces of the screen image
+  for (const s of b.shards) {
+    if (!s.fall || st <= s.delay) continue;
+    const dt = (st - s.delay) / 1000;
+    const ox = s.vx * dt, oy = s.vy * dt + 0.5 * G * dt * dt;
+    if (s.m[1] + oy - b.R > w.ch) continue;
+    ctx.save();
+    ctx.translate(s.m[0] + ox, s.m[1] + oy);
+    ctx.rotate(s.vr * dt);
+    ctx.translate(-s.m[0], -s.m[1]);
+    ctx.beginPath();
+    s.poly.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+    ctx.closePath();
+    if (b.img) {
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(b.img, b.box[0], b.box[1]);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#9a9a9a';
+      ctx.fill();
+    }
+    ctx.strokeStyle = FG;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // impact flash
+  if (st < 90) {
+    ctx.globalAlpha = fade * (1 - st / 90);
+    ctx.fillStyle = FG;
+    fillCircle(ctx, b.c[0], b.c[1], b.R * 0.5);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------- DICE ----------------
+// 3D toon die (see dice3d.js): white / grey faces, black pips, black outline.
+export class DiceHold {
+  constructor(id, now) {
+    this.job = 'dice';
+    this.id = id;
+    this.ids = [id];
+    this.t0 = now;
+    this.last = now;
+    this.n = 0;
+    this.joltT = -1e9;
+    this.die = new Die3D();
+  }
+  shake(n, now) { this.n = n; this.joltT = now; this.die.kick(0.7); }
+  spot(w) {
+    const t = w.tracks.get(this.id);
+    if (!t) return null;
+    return { c: palmCenter(w, t), palm: w.palm(t) };
+  }
+  draw(ctx, w) {
+    const g = this.spot(w);
+    if (!g) return false;
+    const age = w.now - this.t0;
+    if (age > CFG.maxFxMs) return false;
+    const dt = Math.min(100, w.now - this.last);
+    this.last = w.now;
+    this.die.step(dt);
+    const { c, palm } = g;
+    const k = ease(Math.min(1, age / 220));
+    const size = palm * 0.5 * k;
+    const j = w.now - this.joltT < 160 ? palm * 0.08 : palm * 0.015;
+    const p = [c[0] + (Math.random() - 0.5) * j, c[1] + (Math.random() - 0.5) * j - (1 - k) * palm];
+    drawDie3D(ctx, p, size, this.die.q);
+    if (age < 300) for (let i = 0; i < 3; i++) spark(ctx, p[0] + (Math.random() - 0.5) * palm, p[1] + (Math.random() - 0.5) * palm);
+    // shake counter above the hand
+    const cells = CFG.diceShakes, sz = 4, gap = 2;
+    const x0 = Math.round(c[0] - (cells * (sz + gap)) / 2), y0 = Math.round(c[1] - palm * 1.4);
+    for (let i = 0; i < cells; i++) {
+      const x = x0 + i * (sz + gap);
+      ctx.fillStyle = BG; ctx.fillRect(x - 1, y0 - 1, sz + 2, sz + 2);
+      ctx.fillStyle = FG;
+      if (i < this.n) ctx.fillRect(x, y0, sz, sz);
+      else { ctx.fillRect(x, y0, sz, 1); ctx.fillRect(x, y0 + sz - 1, sz, 1); ctx.fillRect(x, y0, 1, sz); ctx.fillRect(x + sz - 1, y0, 1, sz); }
+    }
+    return true;
+  }
+}
+
+// thrown die: arcs to the screen centre tumbling, bounces, settles showing `value`
+export class DiceRoll {
+  constructor(from, palm, value, now, die) {
+    this.job = 'dice';
+    this.from = from;
+    this.palm = palm;
+    this.value = value;
+    this.t0 = now;
+    this.last = now;
+    this.fly = 1300;
+    this.stay = 2000;
+    this.die = die || new Die3D();
+    this.die.kick(1.4);
+    this.target = showFace(value);
+  }
+  draw(ctx, w) {
+    const age = w.now - this.t0;
+    if (age > this.fly + this.stay) return false;
+    const dt = Math.min(100, Math.max(0, w.now - this.last));
+    this.last = w.now;
+    const to = [w.cw / 2, w.ch * 0.42];
+    const big = Math.min(w.cw, w.ch) * 0.2;
+    if (age < this.fly) {
+      const k = age / this.fly;
+      const e = ease(k);
+      const p = lerp2(this.from, to, e);
+      // a big arc, then two small bounces
+      const hop = k < 0.6 ? Math.sin((k / 0.6) * Math.PI) * w.ch * 0.25
+        : k < 0.85 ? Math.sin(((k - 0.6) / 0.25) * Math.PI) * w.ch * 0.06
+          : Math.sin(((k - 0.85) / 0.15) * Math.PI) * w.ch * 0.015;
+      const size = this.palm * 0.5 + (big - this.palm * 0.5) * e;
+      this.die.step(dt);
+      if (k > 0.55) this.die.settle(this.target, Math.min(1, ((k - 0.55) / 0.45) ** 2 + 0.04));
+      // ground shadow
+      ctx.fillStyle = BG;
+      ctx.globalAlpha = 0.35;
+      for (let x = -size * 0.6; x <= size * 0.6; x += 1) ctx.fillRect(Math.round(p[0] + x), Math.round(p[1] + size * 0.75), 1, 2);
+      ctx.globalAlpha = 1;
+      drawDie3D(ctx, [p[0], p[1] - hop], size, this.die.q);
+      return true;
+    }
+    const st = age - this.fly;
+    if (blinkOut(st, this.stay)) return true;
+    if (st < 500) ring(ctx, to[0], to[1], big * (0.8 + st / 400), 1);
+    drawDie3D(ctx, to, big, this.target);
+    if (st < 600 && Math.random() < 0.6) spark(ctx, to[0] + (Math.random() - 0.5) * big * 1.8, to[1] + (Math.random() - 0.5) * big * 1.8, 2);
+    return true;
+  }
+}
+
 // ---------------- manager ----------------
 export class FX {
   constructor() { this.list = []; }
@@ -371,6 +934,12 @@ export class FX {
   removeTrack(id) { this.list = this.list.filter((e) => !(e.ids && e.ids.includes(id))); }
   remove(pred) { this.list = this.list.filter((e) => !pred(e)); }
   find(pred) { return this.list.find(pred); }
-  draw(ctx, w) { this.list = this.list.filter((e) => e.draw(ctx, w) !== false); }
+  // effects may add new effects while drawing (e.g. an impact) → keep those too
+  draw(ctx, w) {
+    const cur = this.list;
+    this.list = [];
+    const keep = cur.filter((e) => e.draw(ctx, w) !== false);
+    this.list = keep.concat(this.list);
+  }
   liveJobs() { return new Set(this.list.map((e) => e.job)); }
 }

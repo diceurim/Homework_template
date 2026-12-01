@@ -1,8 +1,16 @@
+/* Korean instruction text: PF Stardust (pixel font) */
+@font-face {
+  font-family: 'PF Stardust';
+  src: url('../fonts/PFStardust-S-Bold.ttf') format('truetype');
+  font-display: swap;
+}
+
 :root {
   --fg: #fff;
   --bg: #000;
   --px: 4px;            /* one "UI pixel" */
   --font: 'VT323', ui-monospace, Menlo, monospace;
+  --font-ko: 'PF Stardust', 'VT323', sans-serif;
   /* notch / home-indicator insets (0 on desktop) */
   --sat: env(safe-area-inset-top, 0px);
   --sar: env(safe-area-inset-right, 0px);
@@ -64,38 +72,36 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 
 .hl { background: var(--fg); color: var(--bg); padding: 0 4px; }
 
-/* ---------- status ---------- */
-#status {
-  position: fixed;
-  left: calc(var(--edge) + var(--sal));
-  top: calc(var(--edge) + var(--sat));
-  padding: 6px 10px;
-  font-size: 18px;
-  line-height: 1.05;
-  letter-spacing: 1px;
-  max-width: calc(100vw - 100px - var(--sal) - var(--sar));
-  z-index: 5;
-}
-#status .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#status .line.err { background: var(--fg); color: var(--bg); padding: 0 4px; }
-#status .cursor { animation: blink 1s steps(1) infinite; }
-#status button { font: inherit; font-size: 18px; padding: 0 6px; margin-left: 6px; }
 
-#helpBtn { position: fixed; right: calc(var(--edge) + var(--sar)); top: calc(var(--edge) + var(--sat)); z-index: 5; width: 36px; height: 32px; padding: 0; }
+#topBar {
+  position: fixed;
+  right: calc(var(--edge) + var(--sar));
+  top: calc(var(--edge) + var(--sat));
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  z-index: 7;
+}
+#topBar > .btn { position: relative; height: 32px; }
+#helpBtn { width: 36px; padding: 0; }
+#diceBtn { width: 36px; padding: 0; display: grid; place-items: center; }
+#diceBtn .icon { width: 22px; height: 22px; display: block; }
+#diceBtn .icon svg { width: 100%; height: 100%; display: block; fill: currentColor; }
 
 /* ---------- jobs bar ---------- */
+/* 8 roles: one row on wide screens, 4 × 2 below 1100px */
 #jobs {
   position: fixed;
   left: 50%;
   bottom: calc(24px + var(--sab));
   transform: translateX(-50%);
-  width: min(600px, calc(100vw - 40px - var(--sal) - var(--sar)));
-  display: flex;
-  gap: 16px;
+  width: min(1200px, calc(100vw - 40px - var(--sal) - var(--sar)));
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 14px;
   z-index: 5;
 }
 .job {
-  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -103,18 +109,69 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   gap: 2px;
   padding: 10px 4px 6px;
 }
-.job .icon { width: clamp(26px, 4.8vw, 42px); aspect-ratio: 1; display: block; }
+.job .icon { width: clamp(22px, 2.6vw, 34px); aspect-ratio: 1; display: block; }
 .job .icon svg { width: 100%; height: 100%; display: block; fill: currentColor; }
-.job .name { font-size: clamp(16px, 2.4vw, 24px); letter-spacing: 1px; line-height: 1; }
-.job .hint { font-size: clamp(13px, 1.6vw, 16px); letter-spacing: 0; line-height: 1; text-align: center; white-space: nowrap; opacity: .85; }
+.job .name { font-size: clamp(16px, 1.7vw, 22px); letter-spacing: 1px; line-height: 1; }
+.job .hint { font-size: clamp(13px, 1.2vw, 16px); letter-spacing: 0; line-height: 1; text-align: center; opacity: .85; }
 .job.on { background: var(--fg); color: var(--bg); }
 .job.live .hint { animation: blink .5s steps(1) infinite; }
+
+/* locked class: the others fade, the class gets a marker */
+.job { position: relative; overflow: hidden; }
+#jobs.locked .job:not(.lock) { opacity: .35; }
+.job.lock .name::before { content: '>'; }
+.job .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; transform: scaleX(0); transform-origin: left; }
+.job.spot { animation: spot .5s steps(1) infinite; }
+@keyframes spot { 50% { background: var(--fg); color: var(--bg); } }
+
+#roleBtn { font-size: 20px; padding: 0 10px; }
+#roleBtn .x { background: var(--fg); color: var(--bg); padding: 0 4px; }
+/* small hints under the buttons */
+#topBar .tip {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  font-family: var(--font-ko);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--fg);
+  background: none;
+  -webkit-font-smoothing: none;
+  pointer-events: none;
+}
+#topBar .btn:hover .tip { background: none; color: var(--fg); }
+#diceBtn .tip { right: 50%; transform: translateX(50%); }
+
+/* ---------- intro ---------- */
+#intro {
+  background: rgba(0, 0, 0, .42);     /* see-through: copy the move while watching yourself */
+  position: fixed;
+  left: 50%;
+  top: calc(var(--edge) + var(--sat) + 64px);
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px - var(--sal) - var(--sar)));
+  padding: 12px 16px 12px;
+  text-align: center;
+  z-index: 6;
+}
+#intro p { margin: 0; }
+#intro .title { font-size: 30px; letter-spacing: 2px; line-height: 1; }
+#intro .line { font-size: 21px; margin-top: 8px; line-height: 1.1; min-height: 2.2em; }
+#intro .sub { font-size: 16px; margin-top: 8px; opacity: .8; }
+#intro .meter { height: 8px; margin: 8px auto 0; width: 60%; box-shadow: 0 0 0 2px var(--fg); }
+#intro .meter i { display: block; height: 100%; background: var(--fg); transform: scaleX(0); transform-origin: left; }
+#demo { display: block; width: min(320px, 100%); aspect-ratio: 160 / 96; margin: 8px auto 0; image-rendering: pixelated; }
+#intro .title .cursor { animation: blink 1s steps(1) infinite; }
+#intro .introBtns { position: absolute; right: 6px; top: 6px; display: flex; gap: 6px; }
+#intro .introBtns .btn { font-family: var(--font-ko); font-size: 13px; padding: 3px 6px; background: rgba(0,0,0,.6); }
+#intro .introBtns .btn:hover { background: var(--fg); color: var(--bg); }
 
 /* ---------- toast / popups ---------- */
 #toast {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + var(--sab) + clamp(26px, 4.8vw, 42px) + 80px);
+  bottom: calc(var(--bar-top, 140px) + 12px);
   max-width: calc(100vw - 32px);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -163,7 +220,28 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 
 [hidden] { display: none !important; }
 
+/* instruction text in Korean → pixel Hangul font */
+.job .hint, #intro .title, #intro .line, #intro .sub, #skipIntro,
+.popup .title, .popup li, #toast {
+  font-family: var(--font-ko);
+  -webkit-font-smoothing: none;
+  letter-spacing: 0;
+}
+.job .hint { font-size: clamp(11px, 1vw, 13px); line-height: 1.25; word-break: keep-all; }
+#intro .title { font-size: 24px; line-height: 1.2; }
+#intro .line { font-size: 17px; line-height: 1.4; word-break: keep-all; }
+#intro .sub { font-size: 13px; line-height: 1.4; word-break: keep-all; }
+.popup li { font-size: 15px; line-height: 1.5; word-break: keep-all; }
+.popup li .hl { font-family: var(--font); font-size: 20px; }
+#toast { font-size: 17px; }
+
 @keyframes blink { 50% { opacity: 0; } }
+
+@media (max-width: 1100px) {
+  #jobs { grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(720px, calc(100vw - 40px - var(--sal) - var(--sar))); gap: 10px; }
+  .job { padding: 6px 4px 5px; }
+  .job .icon { width: clamp(20px, 3.4vw, 30px); }
+}
 
 /* ---------- touch devices ---------- */
 @media (pointer: coarse) {
@@ -176,25 +254,51 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 
 /* ---------- phone portrait ---------- */
 @media (max-width: 600px) {
-  :root { --px: 3px; --edge: 16px; }
+  /* Korean instruction text: PF Stardust (pixel font) */
+@font-face {
+  font-family: 'PF Stardust';
+  src: url('../fonts/PFStardust-S-Bold.ttf') format('truetype');
+  font-display: swap;
+}
+
+:root { --px: 3px; --edge: 16px; }
   .job .hint { white-space: normal; }
-  #status { font-size: 16px; }
-  #status button { font-size: 16px; }
-  #jobs { gap: 10px; bottom: calc(16px + var(--sab)); width: calc(100vw - 32px - var(--sal) - var(--sar)); }
-  .job { padding: 8px 3px 6px; }
-  #toast { font-size: 18px; bottom: calc(16px + var(--sab) + 112px); }
+  #jobs { gap: 8px; bottom: calc(16px + var(--sab)); width: calc(100vw - 32px - var(--sal) - var(--sar)); }
+  .job { padding: 5px 2px 4px; gap: 1px; }
+  .job .icon { width: 20px; }
+  .job .name { font-size: 15px; letter-spacing: 0; }
+  .job .hint { font-size: 11px; }
+  #toast { font-size: 18px; }
+  #topBar { gap: 10px; }
+  #topBar > .btn { height: 40px; }
+  #helpBtn, #diceBtn { width: 44px; }
+  #roleBtn { font-size: 18px; }
+  #intro { top: calc(var(--edge) + var(--sat) + 120px); }
+  #intro .title { font-size: 24px; }
+  #intro .line { font-size: 18px; }
   .popup { font-size: 18px; padding: 14px 16px; }
   .popup .title { font-size: 22px; }
 }
 
 /* ---------- phone landscape (short screen): slimmer role bar ---------- */
 @media (max-height: 500px) and (orientation: landscape) {
-  :root { --px: 3px; --edge: 12px; }
-  #status { font-size: 15px; }
-  #jobs { bottom: calc(10px + var(--sab)); gap: 10px; width: min(560px, calc(100vw - 32px - var(--sal) - var(--sar))); }
-  .job { padding: 5px 3px 4px; gap: 1px; }
-  .job .icon { width: 22px; }
-  .job .name { font-size: 16px; }
-  .job .hint { font-size: 12px; white-space: nowrap; }
-  #toast { font-size: 18px; bottom: calc(10px + var(--sab) + 76px); }
+  /* Korean instruction text: PF Stardust (pixel font) */
+@font-face {
+  font-family: 'PF Stardust';
+  src: url('../fonts/PFStardust-S-Bold.ttf') format('truetype');
+  font-display: swap;
+}
+
+:root { --px: 3px; --edge: 12px; }
+  #jobs { bottom: calc(10px + var(--sab)); gap: 8px; grid-template-columns: repeat(8, minmax(0, 1fr)); width: calc(100vw - 32px - var(--sal) - var(--sar)); }
+  .job { padding: 4px 2px 3px; gap: 1px; }
+  .job .icon { width: 18px; }
+  .job .name { font-size: 14px; letter-spacing: 0; }
+  .job .hint { display: none; }          /* no room: gestures are in the help popup */
+  #intro { top: calc(var(--edge) + var(--sat) + 8px); width: min(460px, calc(100vw - 260px)); padding: 8px 12px; }
+  #intro .title { font-size: 20px; }
+  #intro .line { font-size: 16px; min-height: 0; margin-top: 4px; }
+  #intro .sub { font-size: 13px; margin-top: 4px; }
+  #demo { width: min(180px, 100%); margin-top: 4px; }
+  #toast { font-size: 18px; }
 }

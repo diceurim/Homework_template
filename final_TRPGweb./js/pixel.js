@@ -101,3 +101,59 @@ export function spark(ctx, x, y, s = 2) {
   ctx.fillStyle = BG; ctx.fillRect(x - 1, y - 1, s + 2, s + 2);
   ctx.fillStyle = FG; ctx.fillRect(x, y, s, s);
 }
+
+// Scanline polygon fill (hard edges, no anti-aliasing)
+export function fillPoly(ctx, pts) {
+  let y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  y0 = Math.max(-1, Math.floor(y0)); y1 = Math.min(ctx.canvas.height + 1, Math.ceil(y1));
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    const xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if ((a[1] <= yc && b[1] > yc) || (b[1] <= yc && a[1] > yc)) xs.push(a[0] + ((yc - a[1]) / (b[1] - a[1])) * (b[0] - a[0]));
+    }
+    xs.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.round(xs[i]), xb = Math.round(xs[i + 1]);
+      if (xb > xa) ctx.fillRect(xa, y, xb - xa, 1);
+    }
+  }
+}
+
+// Filled pixel disc
+export function fillCircle(ctx, cx, cy, r) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  if (r < 0.5) { ctx.fillRect(cx, cy, 1, 1); return; }
+  const R = Math.ceil(r);
+  const y0 = Math.max(-R, -cy - 1), y1 = Math.min(R, ctx.canvas.height - cy + 1);
+  for (let y = y0; y <= y1; y++) {
+    const h = Math.sqrt(Math.max(0, r * r - y * y));
+    const x = Math.round(h);
+    if (x > 0 || Math.abs(y) <= r) ctx.fillRect(cx - x, cy + y, 2 * x + 1, 1);
+  }
+}
+
+// Draw a '#'-bitmap (array of strings) with cell size s, centred at c, rotated by angle a.
+// '#' = white, 'o' = black, others = transparent. A 1-cell black outline is added around '#'.
+export function bitmap(ctx, rows, c, s, a = 0, flip = false) {
+  const h = rows.length, w = rows[0].length;
+  const cos = Math.cos(a), sin = Math.sin(a);
+  const put = (x, y, col) => {
+    const u = ((flip ? w - 1 - x : x) - w / 2 + 0.5) * s;
+    const v = (y - h / 2 + 0.5) * s;
+    const px = c[0] + u * cos - v * sin, py = c[1] + u * sin + v * cos;
+    // cells overlap slightly so non-integer / rotated scales leave no gaps
+    const k = Math.max(1, Math.ceil(s) + (a ? 1 : 0));
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.floor(px - s / 2), Math.floor(py - s / 2), k, k);
+  };
+  const on = (x, y) => y >= 0 && y < h && x >= 0 && x < w && rows[y][x] === '#';
+  for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+    if (on(x, y)) continue;
+    if ((y >= 0 && y < h && x >= 0 && x < w && rows[y][x] === 'o') ||
+        on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) put(x, y, BG);
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) put(x, y, FG);
+}

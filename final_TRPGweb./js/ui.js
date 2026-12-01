@@ -1,10 +1,13 @@
 // Small DOM helpers: status lines, toast, popups, role bar.
 const $ = (s) => document.querySelector(s);
 
+// The on-screen status box was removed (clean screen). status() is kept as a no-op hook so callers
+// stay unchanged; real failures still open the #error popup with a RETRY button.
 const statusEl = $('#status');
 const lines = new Map();
 
 export function status(key, text, opts = {}) {
+  if (!statusEl) return;
   let el = lines.get(key);
   if (!el) {
     el = document.createElement('div');
@@ -86,4 +89,27 @@ export function setJob(job, { active, live }) {
   jobState.set(job, key);
   el.classList.toggle('on', active);
   el.classList.toggle('live', live);
+}
+
+// ---- class lock ----
+export const JOB_NAME = {
+  warrior: 'FIGHTER', archer: 'RANGER', wizard: 'WIZARD', monk: 'MONK',
+  sorcerer: 'SORCERER', cleric: 'CLERIC', barbarian: 'BARBARIAN', rogue: 'ROGUE',
+};
+const barEl = $('#jobs');
+const roleBtn = $('#roleBtn');
+export function setLocked(job) {
+  barEl.classList.toggle('locked', !!job);
+  for (const [j, el] of jobEls) el.classList.toggle('lock', j === job);
+  roleBtn.hidden = !job;
+  if (job) roleBtn.querySelector('.who').textContent = JOB_NAME[job];
+}
+
+// spotlight / progress on a bar card (intro)
+export function setSpot(job, k = null) {
+  for (const [j, el] of jobEls) {
+    el.classList.toggle('spot', j === job);
+    const bar = el.querySelector('.prog');
+    if (bar) bar.style.transform = `scaleX(${j === job && k !== null ? k : 0})`;
+  }
 }

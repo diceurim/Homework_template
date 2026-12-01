@@ -3,6 +3,7 @@
 // revealing the live video underneath. Total ≈ 2.3 s.
 
 const CRACK_MS = 320;
+const SPLIT_CRACK_MS = 300;
 const TOTAL_MS = 2300;
 const SCALE = 0.5;
 
@@ -28,8 +29,8 @@ export class Shatter {
     this.ctx.clearRect(0, 0, this.c.width, this.c.height);
   }
 
-  // p: impact point in CSS px. map: coverMap. fx: the pixel fx canvas (optional), fxPixel: its CSS px per px.
-  start(p, now, video, map, fx, fxPixel = 1) {
+  // freeze video + fx into the snapshot canvas
+  snapshot(video, map, fx, fxPixel) {
     const w = this.c.width, h = this.c.height;
     this.snap.width = w;
     this.snap.height = h;
@@ -45,6 +46,79 @@ export class Shatter {
       s.restore();
     }
     if (fx) s.drawImage(fx, 0, 0, fx.width * fxPixel * SCALE, fx.height * fxPixel * SCALE);
+  }
+
+  // BARBARIAN: the screen splits top-to-bottom through the axe hits; the two halves break into
+  // big slabs that fall apart into darkness. hits: CSS px.
+  split(hits, now, video, map, fx, fxPixel = 1) {
+    this.snapshot(video, map, fx, fxPixel);
+    const w = this.c.width, h = this.c.height;
+    const H = hits.map((p) => [p[0] * SCALE, p[1] * SCALE]).sort((a, b) => a[1] - b[1]);
+    const cx = H.reduce((a, p) => a + p[0], 0) / H.length;
+    const anchors = [[cx + (Math.random() - 0.5) * w * 0.08, 0], ...H, [cx + (Math.random() - 0.5) * w * 0.08, h]];
+    const n = 18;
+    const crack = [];
+    for (let i = 0; i <= n; i++) {
+      const y = (i / n) * h;
+      let k = 0;
+      while (k < anchors.length - 2 && anchors[k + 1][1] < y) k++;
+      const a = anchors[k], b = anchors[k + 1];
+      const t = (y - a[1]) / Math.max(1, b[1] - a[1]);
+      const jit = i === 0 || i === n ? 0 : (Math.random() - 0.5) * w * 0.035;
+      crack.push([a[0] + (b[0] - a[0]) * t + jit, y]);
+    }
+    const xAt = (y) => {
+      const f = (y / h) * n, i = Math.min(n - 1, Math.floor(f)), t = f - i;
+      return crack[i][0] + (crack[i + 1][0] - crack[i][0]) * t;
+    };
+    // horizontal cuts → slabs on each side
+    const cuts = [0, h * (0.28 + Math.random() * 0.08), h * (0.55 + Math.random() * 0.08), h * (0.8 + Math.random() * 0.06), h];
+    this.shards = [];
+    for (let bi = 0; bi < cuts.length - 1; bi++) {
+      const y1 = cuts[bi], y2 = cuts[bi + 1];
+      const seam = [[xAt(y1), y1], ...crack.filter((p) => p[1] > y1 && p[1] < y2), [xAt(y2), y2]];
+      for (const side of [-1, 1]) {
+        const edge = side < 0 ? 0 : w;
+        const tilt = (Math.random() - 0.5) * h * 0.05;
+        const poly = [[edge, y1 + (bi ? tilt : 0)], ...seam, [edge, y2 + (bi < cuts.length - 2 ? tilt : 0)]];
+        const c = poly.reduce((acc, q) => [acc[0] + q[0] / poly.length, acc[1] + q[1] / poly.length], [0, 0]);
+        this.shards.push({
+          poly, c,
+          delay: SPLIT_CRACK_MS + 80 + bi * 70 + Math.random() * 120,
+          vx: side * (50 + Math.random() * 60),
+          vy: -20 - Math.random() * 40,
+          vr: side * (0.25 + Math.random() * 0.5),
+        });
+      }
+    }
+    // small debris along the seam (falls first)
+    for (let i = 1; i < crack.length - 1; i++) {
+      const p = crack[i], r = w * 0.025;
+      const tri = [[p[0] - r, p[1] - r * 0.6], [p[0] + r, p[1] - r * 0.2], [p[0] + (Math.random() - 0.5) * r, p[1] + r]];
+      this.shards.push({
+        poly: tri, c: p,
+        delay: SPLIT_CRACK_MS + Math.random() * 60,
+        vx: (Math.random() - 0.5) * 60, vy: -Math.random() * 30, vr: (Math.random() - 0.5) * 6,
+      });
+    }
+    // crack lines: the main seam + short branches
+    this.lines = [crack];
+    for (let i = 2; i < crack.length - 2; i += 3) {
+      const p = crack[i], side = Math.random() < 0.5 ? -1 : 1, L = w * (0.05 + Math.random() * 0.08);
+      this.lines.push([p, [p[0] + side * L * 0.5, p[1] + (Math.random() - 0.5) * L * 0.4], [p[0] + side * L, p[1] + (Math.random() - 0.5) * L * 0.8]]);
+    }
+    this.mode = 'split';
+    this.hits = H;
+    this.t0 = now;
+    this.g = 1500 * SCALE * 2;
+    this.active = true;
+  }
+
+  // p: impact point in CSS px. map: coverMap. fx: the pixel fx canvas (optional), fxPixel: its CSS px per px.
+  start(p, now, video, map, fx, fxPixel = 1) {
+    this.mode = 'radial';
+    this.snapshot(video, map, fx, fxPixel);
+    const w = this.c.width, h = this.c.height;
 
     const P = [p[0] * SCALE, p[1] * SCALE];
     const diag = Math.hypot(w, h);
@@ -90,6 +164,8 @@ export class Shatter {
     ctx.clearRect(0, 0, this.c.width, this.c.height);
     if (t > TOTAL_MS) { this.active = false; return false; }
 
+    if (this.mode === 'split') return this.drawSplit(ctx, t);
+
     if (t < CRACK_MS) {
       ctx.drawImage(this.snap, 0, 0);
       const k = t / CRACK_MS;
@@ -133,6 +209,54 @@ export class Shatter {
     return true;
   }
 }
+
+Shatter.prototype.drawSplit = function drawSplit(ctx, t) {
+  const W = this.c.width, Hh = this.c.height;
+  if (t < SPLIT_CRACK_MS) {
+    ctx.drawImage(this.snap, 0, 0);
+    const k = t / SPLIT_CRACK_MS;
+    ctx.fillStyle = '#fff';
+    // the seam runs out from the hits in both directions, branches appear after
+    const main = this.lines[0];
+    const reach = k * Hh;
+    for (let i = 1; i < main.length; i++) {
+      const a = main[i - 1], b = main[i];
+      const dmin = Math.min(...this.hits.map((p) => Math.abs((a[1] + b[1]) / 2 - p[1])));
+      if (dmin <= reach) { pixLine(ctx, a, b); pixLine(ctx, [a[0] + 1, a[1]], [b[0] + 1, b[1]]); }
+    }
+    if (k > 0.5) for (let j = 1; j < this.lines.length; j++) for (let i = 1; i < this.lines[j].length; i++) pixLine(ctx, this.lines[j][i - 1], this.lines[j][i]);
+    if (t < 110) { ctx.globalAlpha = 1 - t / 110; ctx.fillRect(0, 0, W, Hh); ctx.globalAlpha = 1; }
+    return true;
+  }
+  // darkness behind the broken screen, lifting at the end to the live video
+  const fade = t > TOTAL_MS - 450 ? (TOTAL_MS - t) / 450 : 1;
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, Hh);
+  for (const s of this.shards) {
+    const dt = Math.max(0, t - s.delay) / 1000;
+    const ox = s.vx * dt;
+    const oy = s.vy * dt + 0.5 * this.g * dt * dt;
+    if (s.c[1] + oy - Hh * 0.6 > Hh) continue;
+    ctx.save();
+    ctx.translate(s.c[0] + ox, s.c[1] + oy);
+    ctx.rotate(s.vr * dt);
+    ctx.translate(-s.c[0], -s.c[1]);
+    ctx.beginPath();
+    s.poly.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    ctx.drawImage(this.snap, 0, 0);
+    ctx.restore();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  return true;
+};
 
 function pixLine(ctx, a, b) {
   let x0 = Math.round(a[0]), y0 = Math.round(a[1]);

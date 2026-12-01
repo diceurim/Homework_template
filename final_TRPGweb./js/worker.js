@@ -8,6 +8,9 @@ let landmarker = null;
 let delegate = null;
 let cfg = null;
 let lastTs = 0;
+let FaceDetector = null;
+let face = null;          // created in the background after the hand model is ready
+let faceLoading = false;
 
 const post = (m) => self.postMessage(m);
 
@@ -33,7 +36,7 @@ async function init(m) {
     post({ type: 'status', stage: 'sdk' });
     self.exports = {};                       // CJS bundle writes its exports here
     importScripts(`${m.base}/vision_bundle.cjs`);
-    ({ HandLandmarker } = self.exports);
+    ({ HandLandmarker, FaceDetector } = self.exports);
     const { FilesetResolver } = self.exports;
 
     post({ type: 'status', stage: 'wasm' });
@@ -53,12 +56,46 @@ async function init(m) {
       delegate = 'CPU';
     }
     post({ type: 'ready', delegate });
+    initFace();
   } catch (e) {
     post({ type: 'error', msg: String(e && e.message || e) });
   }
 }
 
-async function detect({ bitmap, ts, id }) {
+// Face box for the CLERIC head-pat. Optional: if it fails, the main thread falls back to a guess.
+async function initFace() {
+  if (faceLoading || face || !FaceDetector || !cfg.faceModel) return;
+  faceLoading = true;
+  try {
+    face = await FaceDetector.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: cfg.faceModel, delegate: 'CPU' },
+      runningMode: 'VIDEO',
+      minDetectionConfidence: 0.5,
+    });
+    post({ type: 'face-ready' });
+  } catch (e) {
+    face = null;
+    post({ type: 'face-error', msg: String(e && e.message || e) });
+  }
+}
+
+function detectFace(bitmap, t) {
+  try {
+    const r = face.detectForVideo(bitmap, t);
+    let best = null;
+    for (const d of r.detections || []) {
+      const b = d.boundingBox;
+      if (b && (!best || b.width * b.height > best.width * best.height)) best = b;
+    }
+    if (!best) return null;
+    const W = bitmap.width, H = bitmap.height;
+    return { x: best.originX / W, y: best.originY / H, w: best.width / W, h: best.height / H };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function detect({ bitmap, ts, id, wantFace }) {
   if (!landmarker) {
     bitmap.close();
     post({ type: 'result', id, ts, hands: [], skipped: true });
@@ -90,6 +127,8 @@ async function detect({ bitmap, ts, id }) {
     post({ type: 'result', id, ts, hands: [], skipped: true });
     return;
   }
+  let faceBox, faceChecked = false;
+  if (wantFace && face) { faceBox = detectFace(bitmap, t); faceChecked = true; }
   bitmap.close();
 
   const hands = r.landmarks.map((lm, i) => {
@@ -101,5 +140,5 @@ async function detect({ bitmap, ts, id }) {
       score: h ? h.score : 0.5,
     };
   });
-  post({ type: 'result', id, ts, hands, ms: performance.now() - t0 });
+  post({ type: 'result', id, ts, hands, ms: performance.now() - t0, face: faceBox || null, faceChecked });
 }
