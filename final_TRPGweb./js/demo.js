@@ -67,6 +67,25 @@ const at = (pose, x, y, extra = {}) => ({ ...pose, x, y, s: 1, rx: 0, ry: 0, rz:
 
 // keyframes: [ms, { a?, b? }] — b is the player's other hand (mirrored)
 const DEMOS = {
+  // Screen-space demonstration: index finger travels left to right, then folds to rearm.
+  swipe: {
+    dur: 3400,
+    keys: [
+      [0, { a: at(REST, 53, 83) }],
+      [450, { a: at(INDEX, 53, 83) }],
+      [1000, { a: at(INDEX, 53, 83) }],
+      [1850, { a: at(INDEX, 113, 83, { rz: 18 }) }],
+      [2300, { a: at(INDEX, 113, 83, { rz: 18 }) }],
+      [2600, { a: at(REST, 113, 83) }],
+      [3400, { a: at(REST, 53, 83) }],
+    ],
+    fx(ctx, t) {
+      if (t >= 450 && t < 2600) {
+        stroke(ctx, [[55, 12], [111, 12]], 2);
+        stroke(ctx, [[103, 5], [111, 12], [103, 19]], 2);
+      }
+    },
+  },
   // one fist anywhere → sword; wait a beat (0.5 s), then swing
   warrior: {
     dur: 3400,
