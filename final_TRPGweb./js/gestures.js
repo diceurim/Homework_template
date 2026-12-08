@@ -15,11 +15,12 @@ export class Latch {
     this.on = false;
     this.onAt = null;
   }
-  update(cond, now, grace) {
+  // blocked: the hold may build up, but it cannot enter yet (another gesture is still active)
+  update(cond, now, grace, blocked = false) {
     if (cond) {
       if (this.since === null) this.since = now;
       this.lastTrue = now;
-      if (!this.on && now - this.since >= this.holdMs) {
+      if (!this.on && !blocked && now - this.since >= this.holdMs) {
         this.on = true;
         this.onAt = now;
         return 'enter';
@@ -113,6 +114,7 @@ function velocity(hist, now, win, kx, ky) {
 // Priority: STOP > SORCERER (once charging) > MONK > SORCERER (entry) > BARBARIAN > RANGER (two-hand)
 //           > FIGHTER / WIZARD / CLERIC / ROGUE (per hand).
 // A hand claimed by a two-hand gesture (even while still pending) is excluded from one-hand gestures.
+// Only ONE gesture is active at a time: whichever enters first owns both hands until it ends (see owner()).
 // Internal ids: warrior = FIGHTER, archer = RANGER.
 const PER_HAND = ['warrior', 'wizard', 'cleric', 'rogue'];
 // The first role actually performed locks the player into that class.
@@ -165,6 +167,8 @@ export class GestureEngine {
     this.role = null;               // locked class
     this.practice = false;          // intro tour: gestures work but never lock a class
     this.xL = new Latch(CFG.xHoldMs);
+    this.linger = null;             // { job, until }: ownership kept briefly after a shot / lost hand
+    this.now = 0;
     this.xInfo = null;              // { p: [x, y] normalized frame, k: 0..1 } while an X is held
   }
 
@@ -172,11 +176,46 @@ export class GestureEngine {
   allow(job) { return this.practice || !this.role || this.role === job; }
   unlockRole() { this.role = null; }
 
+  // The gesture that is active now: { job, ids } (ids = its hands; null for two-hand gestures), or null.
+  owner() {
+    for (const t of this.tracks) {
+      if (!t.g || t.g.gen !== this.gen) continue;
+      if (t.g.dice.phase === 'hold') return { job: 'dice', ids: [t.id] };
+      for (const j of PER_HAND) if (t.g[j].on) return { job: j, ids: [t.id] };
+    }
+    if (this.sorc.phase === 'charging' || this.sorc.phase === 'charged') return { job: 'sorcerer', ids: null };
+    if (this.monk.on) return { job: 'monk', ids: null };
+    if (this.archer.phase === 'drawn') return { job: 'archer', ids: null };
+    if (this.barb.on) return { job: 'barbarian', ids: null };
+    if (this.archer.phase === 'ready') return { job: 'archer', ids: null };
+    if (this.linger && this.now < this.linger.until) return { job: this.linger.job, ids: null };
+    return null;
+  }
+
+  // May `job` be recognized now? Not while another gesture owns the hands. Intended hand-overs:
+  // a second fist turns FIGHTER into two fists (axes / bow), and two fists may become either of those.
+  can(job) {
+    if (job !== 'dice' && !this.allow(job)) return false;
+    const o = this.owner();
+    if (!o || o.job === job) return true;
+    if (job === 'barbarian') return o.job === 'warrior' || (o.job === 'archer' && this.archer.phase === 'ready');
+    if (job === 'archer') return o.job === 'warrior' || o.job === 'barbarian';
+    return false;
+  }
+
+  // Per-hand version. 'wait': this same hand is switching from one gesture to the next, so the new
+  // hold may build up, but it enters only after the old gesture has ended.
+  gate(job, t) {
+    if (this.can(job)) return 'go';
+    const o = this.owner();
+    return this.allow(job) && o && o.ids && o.ids.includes(t.id) ? 'wait' : 'no';
+  }
+
   // 0..1 progress of gestures that are being held but have not entered yet (for the intro)
   pendingJobs(now) {
     const m = new Map();
     const put = (j, l, hold) => {
-      if (l.since !== null && !l.on && this.allow(j)) m.set(j, Math.max(m.get(j) || 0, Math.min(1, (now - l.since) / hold)));
+      if (l.since !== null && !l.on && this.can(j)) m.set(j, Math.max(m.get(j) || 0, Math.min(1, (now - l.since) / hold)));
     };
     for (const t of this.tracks) {
       if (!t.g || t.g.gen !== this.gen) continue;
@@ -200,6 +239,7 @@ export class GestureEngine {
     this.archer = { phase: 'idle' };
     this.sorc = { phase: 'idle' };
     this.barbIds = null;
+    this.linger = null;
     this.stopUntil = now + lockMs;
   }
 
@@ -229,6 +269,7 @@ export class GestureEngine {
     const evs = [];
     this.dt = this.lastNow === null ? 33 : Math.min(1000, Math.max(1, now - this.lastNow));
     this.lastNow = now;
+    this.now = now;
     const grace = Math.max(CFG.graceMs, this.dt * 2.2);
     const win = Math.max(110, this.dt * 2.5);
     this.win = win;
@@ -246,6 +287,9 @@ export class GestureEngine {
     const pair = tracks.length === 2 ? tracks : null;
     const key = pair ? pair.map((t) => t.id).sort((x, y) => x - y).join('-') : '';
     if (key !== this.pairKey) {
+      const two = this.monk.on ? 'monk' : this.archer.phase === 'drawn' ? 'archer' : this.barb.on ? 'barbarian'
+        : this.archer.phase === 'ready' ? 'archer' : (this.sorc.phase === 'charging' || this.sorc.phase === 'charged') ? 'sorcerer' : null;
+      if (two) this.keep(two, CFG.pairLostMs);
       if (this.monk.on) evs.push({ type: 'monk:end' });
       if (this.archer.phase === 'ready' || this.archer.phase === 'drawn') evs.push({ type: 'archer:cancel' });
       if (this.barb.on) evs.push({ type: 'barbarian:end', ids: this.barbIds || [] });
@@ -272,11 +316,12 @@ export class GestureEngine {
 
     const claimed = new Set();
     if (pair) this.twoHand(pair, now, grace, evs, claimed);
+    this.recover(evs);
 
     let face = false;
     for (const t of tracks) {
       if (claimed.has(t.id)) this.endOneHand(t, evs);
-      else this.oneHand(t, now, grace, win, evs);
+      else { const n = evs.length; this.oneHand(t, now, grace, win, evs); this.recover(evs.slice(n)); }
       if (t.f.extN >= 4) face = true;
     }
     this.wantFace = face;
@@ -286,6 +331,28 @@ export class GestureEngine {
       if (e) { this.role = LOCK_ON[e.type]; evs.push({ type: 'role:lock', job: this.role }); }
     }
     return evs;
+  }
+
+  keep(job, ms) {
+    const until = this.now + ms;
+    if (!this.linger || this.linger.job !== job || this.linger.until < until) this.linger = { job, until };
+  }
+  recover(evs) {
+    for (const e of evs) if (CFG.recoverMs[e.type]) this.keep(e.type.split(':')[0], CFG.recoverMs[e.type]);
+  }
+
+  // a half-built two-fist hold must not survive a different two-hand gesture and enter instantly later
+  dropFists() {
+    if (!this.barb.on) this.barb.reset();
+    if (this.archer.phase === 'idle') this.arch.reset();
+  }
+
+  // X / STOP is being made: whatever two-hand gesture was active runs out instead of freezing on screen
+  releasePair(now, grace, evs) {
+    if (this.monk.update(false, now, grace) === 'exit') evs.push({ type: 'monk:end' });
+    if (this.barb.update(false, now, grace) === 'exit') { evs.push({ type: 'barbarian:end', ids: this.barbIds || [] }); this.barbIds = null; }
+    if (this.arch.update(false, now, grace) === 'exit') { evs.push({ type: 'archer:cancel' }); this.archer = { phase: 'idle' }; }
+    if (this.cup.update(false, now, grace) === 'exit') { evs.push({ type: 'sorcerer:end', reason: 'drop' }); this.sorc = { phase: 'idle' }; }
   }
 
   twoHand([a, b], now, grace, evs, claimed) {
@@ -323,7 +390,7 @@ export class GestureEngine {
     if (this.xL.since !== null && !this.xL.on) {
       this.xInfo = { p: this.xLast, k: Math.min(1, (now - this.xL.since) / CFG.xHoldMs) };
     }
-    if (xp || this.xL.since !== null) { claim(); return; }
+    if (xp || this.xL.since !== null) { this.releasePair(now, grace, evs); claim(); return; }
 
     // STOP: both hands open, palms to camera, side by side and apart (prayer hands never count)
     const stopC = fa.open && fb.open && fa.palmFacing && fb.palmFacing && dTip > CFG.monkTip * 1.5 && dx > dy;
@@ -333,13 +400,13 @@ export class GestureEngine {
       claim();
       return;
     }
-    if (stopC || this.stop.on) { claim(); return; }
+    if (stopC || this.stop.on) { this.releasePair(now, grace, evs); claim(); return; }
 
     // SORCERER (already charging): keeps the pair until fire / release
     const S = this.sorc;
     if (S.phase === 'cooldown' && now >= S.until) S.phase = 'idle';
     const bothGrip = fa.grip && fb.grip;
-    const cupC = this.allow('sorcerer') && !fa.grip && !fb.grip && dy > CFG.cupMinDy && dy < CFG.cupMaxDy && dx < dy * 0.8 && dTip > CFG.monkTip;
+    const cupC = this.can('sorcerer') && !fa.grip && !fb.grip && dy > CFG.cupMinDy && dy < CFG.cupMaxDy && dx < dy * 0.8 && dTip > CFG.monkTip;
     if (S.phase === 'charging' || S.phase === 'charged') {
       this.updateSorcerer(a, b, cupC, !bothGrip && dy > dx * 0.5 && dy < 7, now, grace, evs);
       claim();
@@ -348,16 +415,16 @@ export class GestureEngine {
 
     // MONK: palms pressed together, fingers straight
     const straight = (f) => !f.fist && (f.ext[0] || f.ext[1]);
-    const monkC = this.allow('monk') && straight(fa) && straight(fb) && dTip < CFG.monkTip && dWr < CFG.monkWrist;
+    const monkC = this.can('monk') && straight(fa) && straight(fb) && dTip < CFG.monkTip && dWr < CFG.monkWrist;
     const mr = this.monk.update(monkC && !locked, now, grace);
     if (mr === 'enter') evs.push({ type: 'monk:start', ids: [a.id, b.id] });
     if (mr === 'exit') evs.push({ type: 'monk:end' });
-    if (monkC || this.monk.on) { claim(); return; }
+    if (monkC || this.monk.on) { this.dropFists(); claim(); return; }
 
     // SORCERER (entry): hands stacked like catching a ball
     if (S.phase === 'idle') {
       this.updateSorcerer(a, b, cupC && !locked, false, now, grace, evs);
-      if (cupC || S.phase === 'charging') { claim(); return; }
+      if (cupC || S.phase === 'charging') { this.dropFists(); claim(); return; }
     }
 
     // TWO FISTS → BARBARIAN axes. From there:
@@ -365,11 +432,11 @@ export class GestureEngine {
     //   spread the fists apart fast, or swing both at once → the axes are thrown (screen splits)
     // A fist here is lenient (back-of-hand fists hide the fingers): ≥3 curled, none extended, no thumbs-up.
     const fistish = (f) => !f.thumbUp && f.extN === 0 && f.curl.filter(Boolean).length >= 3;
-    const twoFists = fistish(fa) && fistish(fb);
+    const twoFists = fistish(fa) && fistish(fb) && (this.can('barbarian') || this.can('archer'));
     const free = now >= this.barbCd;
 
     // RANGER first: drawing a fist back converts the pair into a bow
-    const archC = this.allow('archer') && free && (bothGrip || twoFists || (this.archer.phase === 'drawn' && (fa.fist || fb.fist)));
+    const archC = this.can('archer') && free && (bothGrip || twoFists || (this.archer.phase === 'drawn' && (fa.fist || fb.fist)));
     const wasDrawn = this.archer.phase === 'drawn';
     this.updateArcher(a, b, archC && !locked, now, grace, evs);
     if (!wasDrawn && this.archer.phase === 'drawn' && this.barb.on) {
@@ -380,7 +447,7 @@ export class GestureEngine {
     if (this.archer.phase === 'drawn') { claim(); return; }
 
     // BARBARIAN
-    const barbC = this.allow('barbarian') && free && (this.barb.on ? (twoFists || fa.fist || fb.fist) : (twoFists && !locked));
+    const barbC = this.can('barbarian') && free && (this.barb.on ? (twoFists || fa.fist || fb.fist) : (twoFists && !locked));
     const br = this.barb.update(barbC, now, grace);
     if (br === 'enter') {
       this.barbIds = [a.id, b.id];
@@ -412,7 +479,7 @@ export class GestureEngine {
       }
     }
     const A = this.archer;
-    if (twoFists || bothGrip || this.barb.on || A.phase === 'ready' || !free) claim();
+    if (twoFists || this.barb.on || A.phase === 'ready' || !free) claim();
   }
 
   updateSorcerer(a, b, cupC, keepC, now, grace, evs) {
@@ -532,8 +599,9 @@ export class GestureEngine {
     }
 
     // FIGHTER: any one fist → sword; 0.5 s later a swing slashes; the class locks once the swing ends
-    const wc = this.allow('warrior') && (g.warrior.on ? f.grip : (f.grip && !locked));
-    const wr = g.warrior.update(wc, now, grace);
+    let q = this.gate('warrior', t);
+    const wc = q !== 'no' && (g.warrior.on ? f.grip : (f.grip && !locked));
+    const wr = g.warrior.update(wc, now, grace, q === 'wait');
     if (wr === 'enter') evs.push({ type: 'warrior:start', id: t.id });
     if (wr === 'exit') { evs.push({ type: 'warrior:end', id: t.id }); g.swungAt = 0; }
     if (g.warrior.on && now - g.warrior.onAt >= CFG.fighterReadyMs) {
@@ -545,8 +613,9 @@ export class GestureEngine {
     }
 
     // WIZARD: clear L → charge; point at the screen (or recoil) → lightning
-    const zc = this.allow('wizard') && (g.wizard.on ? (f.ext[0] && !f.ext[1] && !f.ext[2]) : (f.L && !locked));
-    const zr = g.wizard.update(zc, now, grace);
+    q = this.gate('wizard', t);
+    const zc = q !== 'no' && (g.wizard.on ? (f.ext[0] && !f.ext[1] && !f.ext[2]) : (f.L && !locked));
+    const zr = g.wizard.update(zc, now, grace, q === 'wait');
     if (zr === 'enter') { evs.push({ type: 'wizard:start', id: t.id }); g.armed = true; }
     if (zr === 'exit') evs.push({ type: 'wizard:end', id: t.id });
     if (g.wizard.on) {
@@ -563,8 +632,9 @@ export class GestureEngine {
     }
 
     // CLERIC: an open palm shown to the camera for 1.5 s → a hand pats your head (heal)
-    const cc = this.allow('cleric') && (g.cleric.on ? f.extN >= 3 : (f.extN >= 4 && f.flat && !locked));
-    const cr = g.cleric.update(cc, now, grace);
+    q = this.gate('cleric', t);
+    const cc = q !== 'no' && (g.cleric.on ? f.extN >= 3 : (f.extN >= 4 && f.flat && !locked));
+    const cr = g.cleric.update(cc, now, grace, q === 'wait');
     if (cr === 'enter') { evs.push({ type: 'cleric:start', id: t.id }); g.dice.openAt = -1e9; }
     if (cr === 'exit') evs.push({ type: 'cleric:end', id: t.id });
 
@@ -575,8 +645,9 @@ export class GestureEngine {
       g.rogue.reset();
     }
     const roguePose = !f.L && f.curl[0] && f.extN === 0;
-    const rc = this.allow('rogue') && roguePose && (g.rogue.on ? f.tUp > 0.3 : (f.thumbUp && !locked));
-    const rr = g.rogue.update(rc, now, grace);
+    q = this.gate('rogue', t);
+    const rc = q !== 'no' && roguePose && (g.rogue.on ? f.tUp > 0.3 : (f.thumbUp && !locked));
+    const rr = g.rogue.update(rc, now, grace, q === 'wait');
     if (rr === 'enter') evs.push({ type: 'rogue:start', id: t.id });
     if (rr === 'exit') evs.push({ type: 'rogue:end', id: t.id });
     if (g.rogue.on && rc && now >= g.throwCd) {
@@ -601,7 +672,7 @@ export class GestureEngine {
       // a loose claw around the die — a tight fist (fighter / ranger grip) does not count
       const meanBend = f.bends.reduce((x, y) => x + y, 0) / 4;
       const closed = f.extN === 0 && !f.thumbUp && meanBend < CFG.diceClawMaxBend;
-      if (closed && !locked && now - D.openAt < CFG.diceGrabMs && D.openAt > 0) {
+      if (closed && !locked && this.can('dice') && now - D.openAt < CFG.diceGrabMs && D.openAt > 0) {
         Object.assign(D, { phase: 'hold', at: now, strokes: 0, sign: 0, axis: -1, lastOk: now });
         evs.push({ type: 'dice:grab', id: t.id });
         return true;
@@ -641,6 +712,7 @@ export class GestureEngine {
     const g = t.g;
     if (g.dice.phase === 'hold') evs.push({ type: 'dice:drop', id: t.id });
     g.dice = DICE_IDLE();
+    g.swungAt = 0;                 // an interrupted fighter must not lock the class later
     for (const j of PER_HAND) {
       if (g[j].on) evs.push({ type: `${j}:end`, id: t.id });
       g[j].reset();

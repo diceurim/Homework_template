@@ -821,6 +821,7 @@ function debugPanel() {
     ].join('\n');
   });
   lines.push(`face ${lastFace ? Math.round(performance.now() - lastFace.t) + 'ms' : '-'}  want ${engine.wantFace ? 1 : 0}`);
+  lines.push(`owner ${(engine.owner() || {}).job || '-'}`);
   lines.push(`class ${engine.role || '-'}  x ${engine.xInfo ? engine.xInfo.k.toFixed(2) : '-'}`);
   lines.push(`archer ${engine.archer.phase}  sorc ${engine.sorc.phase}  fx ${fx.list.map((e) => e.constructor.name).join(',')}`);
   $('#debug').textContent = lines.join('\n');
