@@ -195,7 +195,7 @@ export class GestureEngine {
   // May `job` be recognized now? Not while another gesture owns the hands. Intended hand-overs:
   // a second fist turns FIGHTER into two fists (axes / bow), and two fists may become either of those.
   can(job) {
-    if (!this.allow(job)) return false;
+    if (job !== 'dice' && !this.allow(job)) return false;
     const o = this.owner();
     if (!o || o.job === job) return true;
     if (job === 'barbarian') return o.job === 'warrior' || (o.job === 'archer' && this.archer.phase === 'ready');
@@ -666,12 +666,7 @@ export class GestureEngine {
   // open hand → fingers close (grab) → shake 3 times → roll. Returns true while the die is held.
   updateDice(t, now, grace, evs, locked) {
     const f = t.f, D = t.g.dice;
-    // Once a class is chosen, only that class and the X reset gesture remain enabled.
-    if (this.role) {
-      if (D.phase === 'hold') evs.push({ type: 'dice:drop', id: t.id });
-      Object.assign(D, DICE_IDLE());
-      return false;
-    }
+    // Dice remains available regardless of the selected class.
     if (D.phase === 'cool') { if (now < D.until) return false; Object.assign(D, DICE_IDLE()); }
     if (D.phase === 'idle') {
       if (f.extN >= 4) { D.openAt = now; return false; }
