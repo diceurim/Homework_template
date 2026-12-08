@@ -470,12 +470,15 @@ function runPair(e, A, B, from, to, evs) {
   const tr = track(F, { cy: 0.3 }, 0);
   const evs = [];
   for (let ts = 0; ts <= 400; ts += 33) { tr.apply(rec(F, { cy: 0.3 }), ts, ASPECT); evs.push(...e.update([tr], ts)); }
+  t('lock: thumbs-up alone does not lock', e.role === null);
+  tr.apply(rec(F, { cx: 0.7, cy: 0.3 }), 420, ASPECT);
+  evs.push(...e.update([tr], 420));
   t('lock: first role (rogue) locks the class', e.role === 'rogue' && evs.some((x) => x.type === 'role:lock' && x.job === 'rogue'));
   for (let ts = 433; ts <= 1300; ts += 33) { tr.apply(rec(Lh, { cy: 0.3 }), ts, ASPECT); evs.push(...e.update([tr], ts)); }
   t('lock: another role (wizard) is ignored while locked', !evs.some((x) => x.type === 'wizard:start'));
   t('lock: only the locked class can be active', !e.activeJobs().has('wizard'));
 
-  // X: cross both index fingers for 3 s → class cleared
+  // X: cross both index fingers for 2 s → class cleared
   runPair.a = null;
   const X = makeHand({ fingers: L_POSE, thumb: 'tuck' });
   const A = rotZ(X, deg(40)), B = mirrorX(rotZ(X, deg(40)));
@@ -485,7 +488,7 @@ function runPair(e, A, B, from, to, evs) {
   runPair(e, () => [A, { cx: 0.36, cy: 0.6 }], () => [B, { cx: 0.64, cy: 0.6 }], 1333, 2800, xevs);
   t('X: held 1.5 s → progress shown, class still locked', !!e.xInfo && e.xInfo.k > 0.3 && e.role === 'rogue', e.xInfo ? `k=${e.xInfo.k.toFixed(2)}` : 'no X ' + JSON.stringify([runPair.a.f.img[5], runPair.a.f.img[8], runPair.b.f.img[5], runPair.b.f.img[8], runPair.a.f.extN, runPair.b.f.extN].map((p) => Array.isArray(p) ? p.map((v) => +v.toFixed(3)) : p)));
   runPair(e, () => [A, { cx: 0.36, cy: 0.6 }], () => [B, { cx: 0.64, cy: 0.6 }], 2833, 4600, xevs);
-  t('X: held 3 s → role:reset, class cleared', xevs.some((x) => x.type === 'role:reset') && e.role === null, xevs.map((x) => x.type).join(','));
+  t('X: held 2 s → role:reset, class cleared', xevs.some((x) => x.type === 'role:reset') && e.role === null, xevs.map((x) => x.type).join(','));
 }
 
 // ---------- dice: the face on top is the rolled number ----------
@@ -514,6 +517,9 @@ function runPair(e, A, B, from, to, evs) {
   const tr2 = track(RW, { cy: 0.3 }, 1000);
   const evs2 = [];
   for (let ts = 1000; ts <= 1400; ts += 33) { tr2.apply(rec(RW, { cy: 0.3 }), ts, ASPECT); evs2.push(...e.update([tr2], ts)); }
+  t('after the tour: thumbs-up alone does not lock', e.role === null);
+  tr2.apply(rec(RW, { cx: 0.7, cy: 0.3 }), 1433, ASPECT);
+  evs2.push(...e.update([tr2], 1433));
   t('after the tour: first class performed locks in', e.role === 'rogue');
 }
 

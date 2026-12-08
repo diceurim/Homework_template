@@ -611,7 +611,7 @@ function drawX() {
   // leading head of the bar
   fxCtx.fillRect(Math.round(c[0] + Math.sin(end) * r) - 2, Math.round(c[1] - Math.cos(end) * r) - 2, 5, 5);
   // remaining seconds in the middle
-  const left = Math.max(1, Math.ceil(3 * (1 - x.k)));
+  const left = Math.max(1, Math.ceil((CFG.xHoldMs / 1000) * (1 - x.k)));
   const k = r * 0.35;
   pxStroke(fxCtx, [[c[0] - k, c[1] - k], [c[0] + k, c[1] + k]], 2);
   pxStroke(fxCtx, [[c[0] + k, c[1] - k], [c[0] - k, c[1] + k]], 2);
@@ -641,6 +641,8 @@ const DID = {
   'wizard:fire': 'wizard', 'monk:start': 'monk', 'sorcerer:start': 'sorcerer', 'cleric:start': 'cleric',
   'barbarian:start': 'barbarian', 'barbarian:throw': 'barbarian', 'rogue:start': 'rogue', 'dice:grab': 'dice', 'dice:roll': 'dice',
 };
+// Dice practice follows all class demonstrations without becoming a selectable class.
+const TOUR_STEPS = [...JOBS, 'dice'];
 const TOUR_LOOPS = 2;
 const introEl = $('#intro');
 const demo = new Demo($('#demo'));
@@ -667,7 +669,7 @@ function introSet(key, text) {
 }
 function introNote(e, now) {
   const j = DID[e.type];
-  if (j && intro.mode === 'tour' && j === JOBS[intro.i]) {
+  if (j && intro.mode === 'tour' && j === TOUR_STEPS[intro.i]) {
     if (now >= intro.goodUntil) sfx('good');
     intro.goodUntil = now + 1500;
   }
@@ -683,7 +685,7 @@ function tourNext(now) {
   if (intro.mode === 'welcome') { intro.mode = 'tour'; intro.i = 0; intro.itemAt = now; return; }
   intro.i++;
   intro.itemAt = now;
-  if (intro.i >= JOBS.length) endTour(now);
+  if (intro.i >= TOUR_STEPS.length) endTour(now);
 }
 function startTour(now) {
   resetRoles();
@@ -719,7 +721,7 @@ function updateIntro(now) {
     if (intro.welcomeAt === null) intro.welcomeAt = now;
     if (now - intro.welcomeAt >= WELCOME_MS) { tourNext(now); return updateIntro(now); }
     show(true);
-    introSet('title', 'TRPG.WEB 에 오신 것을 환영합니다.');
+    introSet('title', '<span class="brand-type">TRPG.WEB</span>에 오신 것을 환영합니다.');
     introSet('line', WELCOME);
     introSet('meter', 0);
     introSet('sub', '');
@@ -731,18 +733,18 @@ function updateIntro(now) {
 
   if (intro.mode === 'tour') {
     if (intro.itemAt === null) intro.itemAt = now;
-    const j = JOBS[intro.i];
+    const j = TOUR_STEPS[intro.i];
     const dur = DEMO_MS[j] * TOUR_LOOPS;
     if (now - intro.itemAt >= dur) { tourNext(now); return updateIntro(now); }
     show(true);
     demo.play(j, intro.itemAt);
-    introSet('title', `&gt;따라 해보세요 ${intro.i + 1}/${JOBS.length}`);
-    introSet('line', `${ui.JOB_NAME[j]}: ${GUIDE[j]}`);
+    introSet('title', `&gt;따라 해보세요 ${intro.i + 1}/${TOUR_STEPS.length}`);
+    introSet('line', `${j === 'dice' ? '주사위 굴리기' : ui.JOB_NAME[j]}: ${GUIDE[j]}`);
     introSet('meter', ((now - intro.itemAt) / dur).toFixed(2));
-    introSet('sub', now < intro.goodUntil ? '좋아요! 바로 그 동작이에요' : '연습 중이에요. 소개가 끝난 뒤 직업을 골라요');
+    introSet('sub', now < intro.goodUntil ? '좋아요! 바로 그 동작이에요' : j === 'dice' ? '주사위는 직업과 상관없이 언제든 쓸 수 있어요' : '연습 중이에요. 소개가 끝난 뒤 직업을 골라요');
     introSet('skip', '건너뛰기');
     introSet('next', '1');
-    ui.setSpot(j, (now - intro.itemAt) / dur);
+    ui.setSpot(j === 'dice' ? null : j, (now - intro.itemAt) / dur);
     return;
   }
 
@@ -756,7 +758,7 @@ function updateIntro(now) {
       introSet('title', `&gt;당신은 ${ui.JOB_NAME[engine.role]}!`);
       introSet('line', GUIDE[engine.role]);
       introSet('meter', 1);
-      introSet('sub', '바꾸려면 두 검지로 X자를 3초 만들거나 RESET을 누르세요');
+      introSet('sub', '바꾸려면 두 검지로 X자를 2초 만들거나 RESET을 누르세요');
       introSet('skip', '닫기');
       ui.setSpot(null);
     }

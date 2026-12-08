@@ -74,6 +74,17 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 
 
 /* ---------- logo ---------- */
+#logo, #intro .brand-type {
+  font-family: var(--font);
+  font-size: 40px;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: 3px;
+  -webkit-font-smoothing: auto;
+}
+#intro .brand-type { display: inline-block; white-space: nowrap; }
+
 #logo {
   position: fixed;
   left: calc(var(--edge) + var(--sal));
@@ -291,7 +302,7 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   .job .hint { font-size: 11px; }
   #toast { font-size: 18px; }
   #topBar { gap: 10px; }
-  #logo { font-size: 30px; letter-spacing: 2px; }
+  #logo, #intro .brand-type { font-size: 30px; letter-spacing: 2px; }
   #topBar > .btn { height: 40px; }
   #helpBtn, #diceBtn, #bgmBtn { width: 44px; }
   #roleBtn { font-size: 18px; }
@@ -318,7 +329,7 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
   .job .name { font-size: 14px; letter-spacing: 0; }
   .job .hint { display: none; }          /* no room: gestures are in the help popup */
   #intro { top: calc(var(--edge) + var(--sat) + 8px); width: min(460px, calc(100vw - 260px)); padding: 8px 12px; }
-  #logo { font-size: 26px; }
+  #logo, #intro .brand-type { font-size: 26px; }
   #intro .title { font-size: 20px; }
   #intro .line { font-size: 16px; min-height: 0; margin-top: 4px; }
   #intro .sub { font-size: 13px; margin-top: 4px; }

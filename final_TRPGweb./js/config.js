@@ -101,7 +101,7 @@ export const CFG = {
   barbCooldown: 1500,
 
   // class lock: cross both index fingers (X) this long to clear the class
-  xHoldMs: 3000,
+  xHoldMs: 2000,
   xMinAngle: 35, xMaxAngle: 145,
 
   // tracking / smoothing

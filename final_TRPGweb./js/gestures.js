@@ -119,7 +119,7 @@ const PER_HAND = ['warrior', 'wizard', 'cleric', 'rogue'];
 const LOCK_ON = {
   'warrior:swung': 'warrior', 'barbarian:throw': 'barbarian', 'archer:draw': 'archer', 'wizard:fire': 'wizard',
   'monk:start': 'monk', 'sorcerer:ready': 'sorcerer',   // sorcerer: only after the full 3 s charge
-  'cleric:start': 'cleric', 'rogue:start': 'rogue',
+  'cleric:start': 'cleric', 'rogue:throw': 'rogue',
 };
 
 // do segments ab and cd cross? returns the crossing point or null
@@ -569,11 +569,17 @@ export class GestureEngine {
     if (cr === 'exit') evs.push({ type: 'cleric:end', id: t.id });
 
     // ROGUE: thumb out, fingers folded → dagger over the hand; shake it to throw daggers
-    const rc = this.allow('rogue') && (g.rogue.on ? (f.tUp > 0.3 && f.extN <= 1) : (f.thumbUp && !locked));
+    // A clear L belongs to Wizard: release Rogue immediately, including its grace period.
+    if (f.L) {
+      if (g.rogue.on) evs.push({ type: 'rogue:end', id: t.id });
+      g.rogue.reset();
+    }
+    const roguePose = !f.L && f.curl[0] && f.extN === 0;
+    const rc = this.allow('rogue') && roguePose && (g.rogue.on ? f.tUp > 0.3 : (f.thumbUp && !locked));
     const rr = g.rogue.update(rc, now, grace);
     if (rr === 'enter') evs.push({ type: 'rogue:start', id: t.id });
     if (rr === 'exit') evs.push({ type: 'rogue:end', id: t.id });
-    if (g.rogue.on && now >= g.throwCd) {
+    if (g.rogue.on && rc && now >= g.throwCd) {
       const v = velocity(t.hist, now, Math.max(90, this.dt * 2), 'x', 'y');
       if (v) {
         const p = f.palmImg || 1e-6;

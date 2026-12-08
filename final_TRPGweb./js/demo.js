@@ -329,15 +329,15 @@ const DEMOS = {
   },
   // not a class: shows how to clear the locked class
   x: {
-    dur: 3800,
+    dur: 3200,
     keys: [
       [0, { a: at(REST, 130, 92), b: at(REST, 30, 92, { mirror: 1 }) }],
       [700, { a: at(INDEX, 93, 86, { rz: -42 }), b: at(INDEX, 67, 86, { mirror: 1, rz: 42 }) }],
-      [3300, { a: at(INDEX, 93, 86, { rz: -42 }), b: at(INDEX, 67, 86, { mirror: 1, rz: 42 }) }],
-      [3800, { a: at(REST, 130, 92), b: at(REST, 30, 92, { mirror: 1 }) }],
+      [2700, { a: at(INDEX, 93, 86, { rz: -42 }), b: at(INDEX, 67, 86, { mirror: 1, rz: 42 }) }],
+      [3200, { a: at(REST, 130, 92), b: at(REST, 30, 92, { mirror: 1 }) }],
     ],
     fx(ctx, t) {
-      if (t > 700 && t < 3300) progressRing(ctx, [80, 57], 9, (t - 700) / 2500);
+      if (t > 700 && t < 2700) progressRing(ctx, [80, 57], 9, (t - 700) / 2000);
     },
   },
 };
@@ -406,7 +406,7 @@ function poseAt(keys, hand, t) {
 
 // ---------- drawing ----------
 function drawFigure(ctx) {
-  ctx.fillStyle = '#5c5c5c';
+  ctx.fillStyle = '#787878';
   circle(ctx, 80, 30, 13, 1);
   const body = [[34, 96], [44, 66], [64, 54], [96, 54], [116, 66], [126, 96]];
   for (let i = 1; i < body.length; i++) line(ctx, ...body[i - 1], ...body[i], 1);
