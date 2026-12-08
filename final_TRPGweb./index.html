@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>TRPG skin web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+  <!-- Layers: video → warp(monk) → fx → shatter → bones. Each is its own element; nothing draws into another. -->
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="warp"></canvas>
+    <canvas id="fx" class="pixel"></canvas>
+    <canvas id="shatter"></canvas>
+    <canvas id="bones" class="pixel"></canvas>
+  </div>
+
+  <div id="logo">TRPG.WEB</div>
+
+  <!-- top-right: [class + RESET] [dice] [?] -->
+  <div id="topBar">
+    <button id="roleBtn" class="box btn" type="button" hidden><span class="who"></span> <span class="x">RESET</span><span class="tip">손가락으로 X자를 그려 리셋</span></button>
+    <button id="bgmBtn" class="box btn" type="button" aria-label="BGM"><span class="icon"></span><span class="tip">BGM</span></button>
+    <button id="diceBtn" class="box btn" type="button" aria-label="주사위 굴리는 법"><span class="icon"></span><span class="tip">주사위 굴리기</span></button>
+    <button id="helpBtn" class="box btn" type="button" aria-label="Help">?</button>
+  </div>
+
+  <!-- intro: guides the first gesture, then shows the locked class -->
+  <div id="intro" class="box" hidden>
+    <p class="title"></p>
+    <canvas id="demo" aria-hidden="true"></canvas>
+    <p class="line"></p>
+    <div class="meter"><i></i></div>
+    <p class="sub"></p>
+    <div class="introBtns">
+      <button id="nextIntro" class="btn" type="button" hidden>다음 &gt;</button>
+      <button id="skipIntro" class="btn" type="button">건너뛰기</button>
+    </div>
+  </div>
+
+  <nav id="jobs" aria-label="Roles">
+    <div class="job box" data-job="warrior"><i class="prog"></i><span class="icon"></span><span class="name">FIGHTER</span><span class="hint">한 주먹, 0.5초 뒤 휘두르기</span></div>
+    <div class="job box" data-job="archer"><i class="prog"></i><span class="icon"></span><span class="name">RANGER</span><span class="hint">두 주먹, 한 손 당겨 펴기</span></div>
+    <div class="job box" data-job="wizard"><i class="prog"></i><span class="icon"></span><span class="name">WIZARD</span><span class="hint">L자 손, 화면 겨누기</span></div>
+    <div class="job box" data-job="monk"><i class="prog"></i><span class="icon"></span><span class="name">MONK</span><span class="hint">두 손바닥 맞대기</span></div>
+    <div class="job box" data-job="sorcerer"><i class="prog"></i><span class="icon"></span><span class="name">SORCERER</span><span class="hint">손목 맞대고 3초, 밀기</span></div>
+    <div class="job box" data-job="cleric"><i class="prog"></i><span class="icon"></span><span class="name">CLERIC</span><span class="hint">손바닥 1.5초 보이기</span></div>
+    <div class="job box" data-job="barbarian"><i class="prog"></i><span class="icon"></span><span class="name">BARBARIAN</span><span class="hint">두 주먹, 확 벌리기</span></div>
+    <div class="job box" data-job="rogue"><i class="prog"></i><span class="icon"></span><span class="name">ROGUE</span><span class="hint">엄지 척, 흔들기</span></div>
+  </nav>
+
+  <div id="toast" class="box" hidden></div>
+
+  <div id="help" class="popup box" role="dialog" aria-label="Gestures" hidden>
+    <p class="title">&gt;동작 안내</p>
+    <ul>
+      <li><span class="hl">FIGHTER</span> 한 손으로 주먹을 쥐면 검이 생겨요. 0.5초 뒤에 휘두르면 베기가 나가고, 베기가 끝나면 직업이 정해져요.</li>
+      <li><span class="hl">RANGER</span> 두 주먹을 쥔 뒤(도끼가 보여도 괜찮아요) 한 손만 뒤로 당기면 활로 바뀌어요. 당긴 손을 펴서 쏘세요.</li>
+      <li><span class="hl">WIZARD</span> 엄지와 검지로 L자를 만들고 화면을 겨누세요.</li>
+      <li><span class="hl">MONK</span> 기도하듯 두 손바닥을 맞대세요.</li>
+      <li><span class="hl">SORCERER</span> 손목을 맞대고 한 손은 위로, 한 손은 아래로 벌려 3초 유지한 뒤, 화면 쪽으로 미세요.</li>
+      <li><span class="hl">CLERIC</span> 펼친 손바닥을 카메라에 1.5초 보여주세요.</li>
+      <li><span class="hl">BARBARIAN</span> 두 주먹을 쥐면 양손에 도끼가 생겨요(X자로 교차해도 돼요). 두 주먹을 양옆으로 확 벌리거나 함께 휘두르면 도끼가 날아가 화면이 반으로 갈라져요.</li>
+      <li><span class="hl">ROGUE</span> 엄지를 척 올리고, 손을 흔들어 단검을 던지세요.</li>
+      <li><span class="hl">DICE</span> 손을 폈다가 오므려 주사위를 쥐고, 3번 흔들어 굴리세요.</li>
+      <li><span class="hl">STOP</span> 두 손바닥을 카메라에 펴 보이면 모든 효과가 멈춰요.</li>
+      <li><span class="hl">CLASS</span> 처음 한 직업으로 고정돼요. 바꾸려면 두 검지로 X자를 2초 만들거나 RESET을 누르세요.</li>
+    </ul>
+    <p class="keys">[C] RESET ROLES &nbsp; [ESC] CLOSE &nbsp; [?] HELP</p>
+    <div class="actions">
+      <button id="introBtn" class="btn" type="button">INTRO</button>
+      <button id="resetBtn" class="btn" type="button">RESET ROLES</button>
+      <button id="closeHelpBtn" class="btn inv" type="button">CLOSE</button>
+    </div>
+  </div>
+
+  <div id="error" class="popup box" role="alertdialog" hidden>
+    <p class="title">&gt;ERROR</p>
+    <p id="errMsg"></p>
+    <button id="retryBtn" class="btn inv" type="button">RETRY</button>
+  </div>
+
+  <pre id="debug" hidden></pre>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>TRPG.WEB · 플레이 룸</title>
+<link rel="stylesheet" href="css/room.css">
+</head>
+<body>
+<header class="room-header"><div class="channel"><span aria-hidden="true">◖))</span> TRPG 플레이 룸 <span class="channel-sub">음성</span></div><div class="header-tools" aria-hidden="true">▦ &nbsp; ▣ &nbsp; ···</div></header>
+<main class="room">
+  <section class="stream" aria-label="TRPG 플레이 화면">
+    <div class="stream-bar"><span class="stream-label">▣ &nbsp; TRPG.WEB</span><span class="live">플레이 화면</span></div>
+    <div class="game-viewport"><iframe id="game" src="app.html" title="TRPG.WEB 웹캠 인터랙션" allow="camera; autoplay; fullscreen" allowfullscreen></iframe></div>
+    <div class="stream-footer"><span>▣ &nbsp; 나의 화면</span><span aria-hidden="true">···</span></div>
+  </section>
+  <section class="stream second-stream" aria-label="두 번째 플레이 화면">
+    <div class="stream-bar"><span>▣ &nbsp; TRPG.WEB</span><span class="live">플레이어 2</span></div>
+    <div class="game-viewport" id="secondViewport">
+      <button class="participant" id="joinPlayer" type="button" aria-label="두 번째 TRPG 화면 열기">
+        <span class="avatar" aria-hidden="true">✦</span>
+        <span class="join-label">클릭해서 플레이 화면 열기</span>
+      </button>
+    </div>
+    <div class="stream-footer"><span>▣ &nbsp; 플레이어 2</span><span aria-hidden="true">···</span></div>
+  </section>
+</main>
+<footer class="room-footer">
+  <span class="room-caption">TRPG.WEB</span>
+  <div class="call-controls" aria-hidden="true">
+    <span class="control"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="m15 10 6-3v10l-6-3z"/></svg></span>
+    <span class="control"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+    <span class="control light"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3M3 3l18 18"/></svg></span>
+    <span class="control"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M8 8h1M15 8h1"/></svg></span>
+    <span class="control end"><svg viewBox="0 0 24 24"><path d="M3 14q9-9 18 0l-3 3-4-3v-2h-4v2l-4 3z"/></svg></span>
+  </div>
+  <button id="expand" type="button" aria-label="플레이 화면 전체화면" title="플레이 화면 전체화면">⛶</button>
+</footer>
+<script src="js/room.js"></script>
+</body>
+</html>
