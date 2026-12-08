@@ -169,7 +169,7 @@ export class GestureEngine {
   }
 
   // practice (intro tour): every class works, nothing locks in
-  allow(job) { return this.practice || !this.role || this.role === job; }
+  allow(job) { return !this.role || this.role === job; }
   unlockRole() { this.role = null; }
 
   // 0..1 progress of gestures that are being held but have not entered yet (for the intro)
@@ -326,7 +326,7 @@ export class GestureEngine {
     if (xp || this.xL.since !== null) { claim(); return; }
 
     // STOP: both hands open, palms to camera, side by side and apart (prayer hands never count)
-    const stopC = fa.open && fb.open && fa.palmFacing && fb.palmFacing && dTip > CFG.monkTip * 1.5 && dx > dy;
+    const stopC = !this.role && fa.open && fb.open && fa.palmFacing && fb.palmFacing && dTip > CFG.monkTip * 1.5 && dx > dy;
     if (this.stop.update(stopC, now, grace) === 'enter') {
       evs.push({ type: 'stop' });
       this.softReset(now, CFG.stopLockMs);
@@ -595,6 +595,12 @@ export class GestureEngine {
   // open hand → fingers close (grab) → shake 3 times → roll. Returns true while the die is held.
   updateDice(t, now, grace, evs, locked) {
     const f = t.f, D = t.g.dice;
+    // Once a class is chosen, only that class and the X reset gesture remain enabled.
+    if (this.role) {
+      if (D.phase === 'hold') evs.push({ type: 'dice:drop', id: t.id });
+      Object.assign(D, DICE_IDLE());
+      return false;
+    }
     if (D.phase === 'cool') { if (now < D.until) return false; Object.assign(D, DICE_IDLE()); }
     if (D.phase === 'idle') {
       if (f.extN >= 4) { D.openAt = now; return false; }
