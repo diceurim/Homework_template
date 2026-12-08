@@ -510,8 +510,8 @@ function handle(e) {
       fx.remove((x) => x instanceof DiceHold && x.id === e.id);
       break;
     case 'role:lock':
-      // The class is fixed: discard effects outside the selected class.
-      fx.remove((x) => x.job !== e.job);
+      // Keep the selected class and shared dice effects.
+      fx.remove((x) => x.job !== e.job && x.job !== 'dice');
       ui.setLocked(e.job);
       ui.toast(`CLASS: ${ui.JOB_NAME[e.job]}`, 1800);
       break;
