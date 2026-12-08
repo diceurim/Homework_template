@@ -190,8 +190,9 @@ canvas.pixel, #shatter { image-rendering: pixelated; pointer-events: none; }
 #intro .meter { height: 8px; margin: 8px auto 0; width: 60%; box-shadow: 0 0 0 2px var(--fg); }
 #intro .meter i { display: block; height: 100%; background: var(--fg); transform: scaleX(0); transform-origin: left; }
 #demo { display: block; width: min(320px, 100%); aspect-ratio: 160 / 96; margin: 8px auto 0; image-rendering: pixelated; }
-/* welcome screen: text only (no demo, no meter) */
-#intro.welcome #demo, #intro.welcome .meter, #intro.welcome .sub { display: none; }
+/* Welcome: demonstrate the swipe before the class tour. */
+#intro.welcome .meter { display: none; }
+#intro.welcome #demo { display: block; }
 #intro.welcome .title { margin-top: 18px; }
 #intro.welcome .line { white-space: pre-line; margin: 14px 0 10px; line-height: 1.6; }
 #intro .title .cursor { animation: blink 1s steps(1) infinite; }

@@ -1,3 +1,4 @@
+import { IntroSwipe } from './intro-swipe.js';
 import { MP, CFG } from './config.js';
 import { coverMap, toScreen } from './geometry.js';
 import { Tracker } from './tracker.js';
@@ -316,6 +317,10 @@ function onResult(m) {
   if (!m.skipped) {
     refreshWorld(performance.now());
     const evs = engine.update(tracker.tracks, m.ts);
+    const navigating = intro.mode === 'welcome' || intro.mode === 'tour';
+    if (introSwipe.update(tracker.tracks, m.ts, ready && navigating && performance.now() >= intro.diceUntil)) {
+      tourNext(performance.now());
+    }
     for (const e of evs) handle(e);
   }
   bonesDirty = true;
@@ -643,13 +648,13 @@ const DID = {
 };
 // Dice practice follows all class demonstrations without becoming a selectable class.
 const TOUR_STEPS = [...JOBS, 'dice'];
-const TOUR_LOOPS = 2;
+const introSwipe = new IntroSwipe();
+const SWIPE_HINT = '검지만 펴서 화면 오른쪽으로 넘기세요. 다시 넘길 때는 손을 접었다 펴세요.';
 const introEl = $('#intro');
 const demo = new Demo($('#demo'));
 const skipBtn = $('#skipIntro');
 const nextBtn = $('#nextIntro');
 // quiet: the guide runs once per page load (tour → pick → first class). After a class reset it stays hidden.
-const WELCOME_MS = 4000;           // welcome text, then the practice tour
 const WELCOME = [
   'GM의 안내에 따라 우리는 지금부터 직업을 선택해야 합니다.',
   '다음의 동작들을 익히고',
@@ -682,12 +687,18 @@ function endTour(now) {
   ui.toast('이제 직업을 골라요!', 1800);
 }
 function tourNext(now) {
+  if (intro.mode !== 'welcome' && intro.mode !== 'tour') return;
+  introSwipe.samples.clear();
+  introSwipe.blocked = true;
+  introSwipe.releaseAt = null;
+  intro.goodUntil = 0;
   if (intro.mode === 'welcome') { intro.mode = 'tour'; intro.i = 0; intro.itemAt = now; return; }
   intro.i++;
   intro.itemAt = now;
   if (intro.i >= TOUR_STEPS.length) endTour(now);
 }
 function startTour(now) {
+  introSwipe.reset();
   resetRoles();
   intro.quiet = false;             // INTRO button in help: the guide plays again on request
   intro.mode = 'welcome';
@@ -719,12 +730,12 @@ function updateIntro(now) {
 
   if (intro.mode === 'welcome') {
     if (intro.welcomeAt === null) intro.welcomeAt = now;
-    if (now - intro.welcomeAt >= WELCOME_MS) { tourNext(now); return updateIntro(now); }
     show(true);
     introSet('title', '<span class="brand-type">TRPG.WEB</span>에 오신 것을 환영합니다.');
-    introSet('line', WELCOME);
+    demo.play('swipe', now);
+    introSet('line', '검지만 펴서 화면 오른쪽으로 넘기면\n다음 단계로 이동합니다.');
     introSet('meter', 0);
-    introSet('sub', '');
+    introSet('sub', '다시 넘길 때는 손을 접었다 펴세요.');
     introSet('skip', '건너뛰기');
     introSet('next', '1');
     ui.setSpot(null);
@@ -734,17 +745,16 @@ function updateIntro(now) {
   if (intro.mode === 'tour') {
     if (intro.itemAt === null) intro.itemAt = now;
     const j = TOUR_STEPS[intro.i];
-    const dur = DEMO_MS[j] * TOUR_LOOPS;
-    if (now - intro.itemAt >= dur) { tourNext(now); return updateIntro(now); }
+    const progress = (intro.i + 1) / TOUR_STEPS.length;
     show(true);
     demo.play(j, intro.itemAt);
     introSet('title', `&gt;따라 해보세요 ${intro.i + 1}/${TOUR_STEPS.length}`);
     introSet('line', `${j === 'dice' ? '주사위 굴리기' : ui.JOB_NAME[j]}: ${GUIDE[j]}`);
-    introSet('meter', ((now - intro.itemAt) / dur).toFixed(2));
-    introSet('sub', now < intro.goodUntil ? '좋아요! 바로 그 동작이에요' : j === 'dice' ? '주사위는 직업과 상관없이 언제든 쓸 수 있어요' : '연습 중이에요. 소개가 끝난 뒤 직업을 골라요');
+    introSet('meter', progress.toFixed(2));
+    introSet('sub', SWIPE_HINT);
     introSet('skip', '건너뛰기');
     introSet('next', '1');
-    ui.setSpot(j === 'dice' ? null : j, (now - intro.itemAt) / dur);
+    ui.setSpot(j === 'dice' ? null : j, null);
     return;
   }
 
