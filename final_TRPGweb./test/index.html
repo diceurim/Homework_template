@@ -523,6 +523,76 @@ function runPair(e, A, B, from, to, evs) {
   t('after the tour: first class performed locks in', e.role === 'rogue');
 }
 
+// ---------- one gesture at a time ----------
+{
+  const F = makeHand({ fingers: FIST, thumb: 'tuck' }), Lw = makeHand({ fingers: L_POSE, thumb: 'out' });
+  const O = makeHand({ fingers: STRAIGHT, thumb: 'open' });
+  const starts = (evs) => evs.filter((x) => /:(start|grab|ready)$/.test(x.type)).map((x) => x.type);
+  const jobs = (e) => [...e.activeJobs()].join('+');
+
+  // different gestures on the two hands at the same moment, every combination
+  const poses = { warrior: F, wizard: Lw, rogue: ROGUE_W(), cleric: O };
+  for (const [ja, wa] of Object.entries(poses)) for (const [jb, wb] of Object.entries(poses)) {
+    if (ja >= jb) continue;
+    runPair.a = null;
+    const e = new GestureEngine(), evs = [];
+    e.practice = true;
+    let most = 0;
+    for (let ts = 0; ts <= 2600; ts += 33) {
+      runPair(e, () => [wa, { cx: 0.25, cy: 0.5 }], () => [mirrorX(wb), { cx: 0.75, cy: 0.5 }], ts, ts, evs);
+      most = Math.max(most, e.activeJobs().size);
+    }
+    t(`exclusive: ${ja} + ${jb} at once → exactly one`, most === 1 && starts(evs).length === 1, starts(evs).join(','));
+  }
+  {
+    // same hand switching pose: the old one ends before the new one starts
+    const e = new GestureEngine(), evs = [];
+    e.practice = true;
+    const tr = track(F, { cy: 0.4 }, 0);
+    let most = 0;
+    for (let ts = 0; ts <= 1400; ts += 33) { tr.apply(rec(ts < 500 ? F : Lw, { cy: 0.4 }), ts, ASPECT); evs.push(...e.update([tr], ts)); most = Math.max(most, e.activeJobs().size); }
+    const i = evs.findIndex((x) => x.type === 'warrior:end'), j = evs.findIndex((x) => x.type === 'wizard:start');
+    t('exclusive: fist → L, fighter ends before wizard starts', most === 1 && i >= 0 && j > i, evs.map((x) => x.type).join(','));
+  }
+  {
+    // fighter + second fist is the intended hand-over to barbarian
+    const e = new GestureEngine(), evs = [];
+    const a = track(F, { cx: 0.3 }, 0), b = track(mirrorX(F), { cx: 0.7, handed: 'Right' }, 400);
+    for (let ts = 0; ts <= 400; ts += 33) { a.apply(rec(F, { cx: 0.3 }), ts, ASPECT); evs.push(...e.update([a], ts)); }
+    const solo = jobs(e);
+    for (let ts = 433; ts <= 900; ts += 33) { a.apply(rec(F, { cx: 0.3 }), ts, ASPECT); b.apply(rec(mirrorX(F), { cx: 0.7, handed: 'Right' }), ts, ASPECT); evs.push(...e.update([a, b], ts)); }
+    t('exclusive: fighter → second fist → barbarian only', solo === 'warrior' && jobs(e) === 'barbarian', `${solo} → ${jobs(e)}`);
+    // one hand drops out for a few frames: no flicker to fighter
+    const n = evs.length;
+    for (let ts = 933; ts <= 1330; ts += 33) { a.apply(rec(F, { cx: 0.3 }), ts, ASPECT); evs.push(...e.update([a], ts)); }
+    t('exclusive: barbarian loses a hand briefly → no fighter', !evs.slice(n).some((x) => x.type === 'warrior:start'));
+    for (let ts = 1363; ts <= 2200; ts += 33) { a.apply(rec(F, { cx: 0.3 }), ts, ASPECT); evs.push(...e.update([a], ts)); }
+    t('exclusive: …but a fist that stays becomes fighter again', jobs(e) === 'warrior');
+  }
+  {
+    // after the arrow is loosed, the leftover fist / open hand is not read as another class
+    runPair.a = null;
+    const e = new GestureEngine(), evs = [];
+    e.practice = true;
+    const A = () => [F, { cx: 0.35, cy: 0.6 }];
+    runPair(e, A, () => [mirrorX(F), { cx: 0.6, cy: 0.6 }], 0, 330, evs);
+    runPair(e, A, () => [mirrorX(F), { cx: 0.6, cy: 0.6, k: 1.6 }], 363, 1000, evs);
+    runPair(e, A, () => [mirrorX(O), { cx: 0.6, cy: 0.6, k: 1.6 }], 1033, 2300, evs);
+    const k = evs.findIndex((x) => x.type === 'archer:fire');
+    t('exclusive: nothing else starts right after the shot', k >= 0 && !starts(evs.slice(k)).length, starts(evs.slice(k)).join(','));
+  }
+  {
+    // a held die keeps the other hand quiet
+    const e = new GestureEngine(), evs = [];
+    const C = makeHand({ fingers: [[45, 60, 40], [45, 60, 40], [45, 60, 40], [45, 60, 40]], thumb: 'tuck' });
+    const a = track(O, { cx: 0.25 }, 0), b = track(mirrorX(Lw), { cx: 0.75, handed: 'Right' }, 600);
+    for (let ts = 0; ts <= 200; ts += 33) { a.apply(rec(O, { cx: 0.25 }), ts, ASPECT); evs.push(...e.update([a], ts)); }
+    for (let ts = 233; ts <= 560; ts += 33) { a.apply(rec(C, { cx: 0.25 }), ts, ASPECT); evs.push(...e.update([a], ts)); }
+    for (let ts = 600; ts <= 1500; ts += 33) { a.apply(rec(C, { cx: 0.25 }), ts, ASPECT); b.apply(rec(mirrorX(Lw), { cx: 0.75, handed: 'Right' }), ts, ASPECT); evs.push(...e.update([a, b], ts)); }
+    t('exclusive: holding the die → other hand starts nothing', starts(evs).join() === 'dice:grab', starts(evs).join(','));
+  }
+}
+
 const sum = document.createElement('span');
 sum.className = fail ? 'fail' : 'ok';
 sum.textContent = `\n${pass} passed, ${fail} failed\n`;

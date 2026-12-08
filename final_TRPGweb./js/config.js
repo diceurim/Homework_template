@@ -100,6 +100,14 @@ export const CFG = {
   barbSpreadMs: 500,        // … within this time
   barbCooldown: 1500,
 
+  // one gesture at a time: after these moments the gesture keeps ownership this long (ms), so the
+  // follow-through (an opened hand, a leftover fist, a blurred frame) is not read as another class
+  recoverMs: {
+    'warrior:swing': 500, 'wizard:fire': 700, 'rogue:throw': 400, 'cleric:start': 1000,
+    'archer:fire': 1500, 'archer:fizzle': 500, 'sorcerer:fire': 1500, 'barbarian:throw': 1500, 'dice:roll': 1300,
+  },
+  pairLostMs: 500,          // a two-hand gesture whose hand dropped out keeps ownership this long
+
   // class lock: cross both index fingers (X) this long to clear the class
   xHoldMs: 2000,
   xMinAngle: 35, xMaxAngle: 145,
